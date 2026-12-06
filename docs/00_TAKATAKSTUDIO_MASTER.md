@@ -75,3 +75,15 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - 70 focused V1 tests + 2 Academy checks + 8 local Studio tests pass; TAK-TAK routing/trial suites pass. Browser proof is synthetic actual-component QA with pre-existing React18, not authenticated React19/Next/database/provider E2E. Full framework checks remain pending after the earlier installation rejection. Nothing merged, deployed, scheduled or purchased.
 
 — STUDIO-ENGINE — Codex
+
+
+## 2026-12-05 22:30 EST — Reprise TAKATAKSTUDIO — audit initiale (Taktak)
+
+- AVANT — Relecture de `AGENTS.md`, du master, du handoff, des checkpoints release/intégration/design/premium, du README Control Room, du compose, des sources et de l'inventaire Drive. HEAD `main` observé : `2520d86ebefd84b0d6d93e5ade607edeacb21863`. PR #1 (premium/cost/safety) et PR #2 (Control Room) sont fusionnées; aucune issue ouverte retournée; aucune PR ouverte confirmée par la recherche. Ne pas rejouer ces travaux.
+- ÉTAT — Le dépôt contient deux surfaces distinctes : le moteur créatif local (`server.py` + `engine/studio.py`, SQLite/loopback) et la Salle de contrôle à six postes (`control-room/`, Node 22, SQLite). Le compose prévoit un second serveur Coolify (24–32 Go RAM, 8 vCPU, 200 Go), Twilio Verify, stockage Drive via rclone et variables de production. Ce sont des exigences documentées, pas des ressources ou connexions vérifiées en direct.
+- BLOCAGE CRITIQUE — Les deux implémentations observées utilisent SQLite; l'ordre actuel de Matt exige PostgreSQL auto-hébergé sur Coolify et interdit MongoDB. Ne pas publier/déployer ces sources avant une migration PostgreSQL vérifiée, sauvegardes et tests de concurrence. Le `.env.example` mentionné dans les docs n'apparaît pas dans l'arborescence `control-room/` relue. Domaine de production, instance Coolify cible, secrets Twilio Verify et jeton rclone ne sont pas confirmés dans cette passe.
+- SÉCURITÉ / AUTORISATION — Aucun SMS, courriel, invitation, configuration de compte, achat, abonnement, génération fournisseur, publication ou déploiement n'a été déclenché. Aucun secret lu ou modifié; aucune clé Stripe touchée. Les trois comptes et le consentement écrit à l'enregistrement doivent être confirmés avant activation.
+- PENDANT — Audit en lecture seule uniquement; aucun fichier applicatif ni configuration n'a été modifié. Les anciens tests Docker (16/16) et les tests locaux (8 Studio) sont des preuves historiques du dossier, pas des tests rejoués sur HEAD actuel.
+- APRÈS — Prochaine séquence sûre : confirmer la cible Coolify secondaire et son PostgreSQL; concevoir/migrer les deux stockages SQLite vers PostgreSQL sans perte; ajouter l'exemple d'environnement exact; exécuter tests sur la version exacte, Docker Compose et contrôles sécurité; vérifier les ressources/volumes/backup; ensuite seulement préparer le déploiement LIVE et demander l'autorisation explicite avant tout SMS ou message externe. Drive master non modifié pendant cette passe; synchronisation du journal Drive reste à faire.
+
+— Taktak
