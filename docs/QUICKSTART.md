@@ -1,9 +1,9 @@
 # Run TAKATAKSTUDIO
 
-Requires Python 3.10 or newer. No third-party packages are required for this foundation.
+Requires Python 3.10 or newer and a PostgreSQL server (16 recommended). No third-party Python packages are required: the engine has its own small PostgreSQL client (`engine/pg.py`).
 
 ```sh
-python3 server.py
+STUDIO_DATABASE_URL=postgres://studio:password@127.0.0.1:5432/takatakstudio python3 server.py
 ```
 
 Open http://127.0.0.1:8787 on the same computer. This first version intentionally binds to loopback; it is not yet an online Android-accessible deployment.
@@ -20,15 +20,21 @@ Open http://127.0.0.1:8787 on the same computer. This first version intentionall
 
 ## Persistence
 
-SQLite records live in `data/studio.sqlite3` by default. Keep that directory backed up and out of Git. `STUDIO_DB` can select another database path; `STUDIO_PORT` can change the port. Close the server before copying the database or use SQLite's online backup API (WAL mode can have data in sidecar files).
+Since 2026-12-05 the records live in **PostgreSQL** (owner rule: PostgreSQL self-hosted on Coolify only, never MongoDB; SQLite was replaced). `STUDIO_DATABASE_URL` is required (`postgres://user:password@host:5432/database`, `?sslmode=require` supported); `STUDIO_PORT` changes the port. The schema is versioned (`schema_migrations`) and applied at start under an advisory lock. Back up with `pg_dump`.
+
+An old local SQLite file can be copied once (refused if PostgreSQL already holds projects; the file is opened read-only):
+
+```sh
+STUDIO_DATABASE_URL=postgres://... python3 -m engine.import_sqlite data/studio.sqlite3
+```
 
 ## Verify
 
 ```sh
-python3 -m unittest discover -s tests -v
+TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/takatakstudio_test python3 -m unittest discover -s tests -v
 ```
 
-Tests use temporary databases and an ephemeral loopback HTTP server. They do not contact external providers.
+Tests run on a real PostgreSQL (one schema per test, dropped afterwards) and an ephemeral loopback HTTP server. They do not contact external providers. Without `TEST_DATABASE_URL` they fail at once instead of passing on a fake.
 
 ## Next implementation milestones
 
