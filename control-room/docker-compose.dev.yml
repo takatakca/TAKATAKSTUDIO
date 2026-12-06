@@ -9,9 +9,13 @@ services:
       SCREEN_COUNT: "2"
     ports:
       - "127.0.0.1:8080:8080"
-    depends_on: !override [screen-1, screen-2]
+    depends_on: !override
+      control-db: { condition: service_healthy }
+      screen-1: { condition: service_started }
+      screen-2: { condition: service_started }
   screen-3: { profiles: [all] }
   screen-4: { profiles: [all] }
   screen-5: { profiles: [all] }
   screen-6: { profiles: [all] }
   archiver: { profiles: [all] }
+  control-db-backup: { profiles: [all] }

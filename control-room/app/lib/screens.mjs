@@ -23,13 +23,12 @@ function removeMarker(recordingsDir, screen) {
   rmSync(markerPath(recordingsDir, screen), { force: true });
 }
 
-export function ensureScreens(db, count) {
-  const insert = db.prepare("INSERT OR IGNORE INTO locks (screen) VALUES (?)");
-  for (let n = 1; n <= count; n += 1) insert.run(n);
+export async function ensureScreens(db, count) {
+  for (let n = 1; n <= count; n += 1) await db.query("INSERT INTO locks (screen) VALUES ($1) ON CONFLICT (screen) DO NOTHING", [n]);
 }
 
-export function cameraLive(db, sessionHash, timeoutSeconds, now = Date.now()) {
-  const row = db.prepare("SELECT last_chunk_at FROM camera WHERE session_hash = ?").get(sessionHash);
+export async function cameraLive(db, sessionHash, timeoutSeconds, now = Date.now()) {
+  const row = await db.one("SELECT last_chunk_at FROM camera WHERE session_hash = $1", [sessionHash]);
   return Boolean(row && now - row.last_chunk_at <= timeoutSeconds * 1000);
 }
 
@@ -37,8 +36,8 @@ function isFresh(lock, timeoutSeconds, now) {
   return Boolean(lock?.username && lock.heartbeat_at && now - lock.heartbeat_at <= timeoutSeconds * 1000);
 }
 
-export function listScreens(db, config, me, now = Date.now()) {
-  const rows = db.prepare("SELECT * FROM locks WHERE screen <= ? ORDER BY screen").all(config.screenCount);
+export async function listScreens(db, config, me, now = Date.now()) {
+  const rows = await db.many("SELECT * FROM locks WHERE screen <= $1 ORDER BY screen", [config.screenCount]);
   return rows.map((lock) => {
     const held = isFresh(lock, config.lockTimeoutSeconds, now);
     return {
@@ -51,54 +50,58 @@ export function listScreens(db, config, me, now = Date.now()) {
   });
 }
 
-export function takeScreen(db, config, me, screen, now = Date.now()) {
+export async function takeScreen(db, config, me, screen, now = Date.now()) {
   if (!Number.isInteger(screen) || screen < 1 || screen > config.screenCount) return { ok: false, status: 404, message: "Unknown screen." };
-  if (config.cameraRequired && !cameraLive(db, me.idHash, config.cameraTimeoutSeconds, now)) {
+  if (config.cameraRequired && !(await cameraLive(db, me.idHash, config.cameraTimeoutSeconds, now))) {
     return { ok: false, status: 412, message: "Turn on your camera first: every session is recorded." };
   }
-  return tx(db, () => {
-    const lock = db.prepare("SELECT * FROM locks WHERE screen = ?").get(screen);
+  return tx(db, async (c) => {
+    // FOR UPDATE: two people clicking the same screen at once are serialized; one wins.
+    const lock = await c.one("SELECT * FROM locks WHERE screen = $1 FOR UPDATE", [screen]);
+    if (!lock) return { ok: false, status: 404, message: "Unknown screen." };
     if (lock.admin_locked) return { ok: false, status: 423, message: "This screen is locked by the administrator." };
     if (isFresh(lock, config.lockTimeoutSeconds, now) && lock.session_hash !== me.idHash) {
       return { ok: false, status: 409, message: `${lock.username} is working on this screen.` };
     }
     const renewing = lock.session_hash === me.idHash && isFresh(lock, config.lockTimeoutSeconds, now);
-    db.prepare("UPDATE locks SET username = ?, session_hash = ?, acquired_at = ?, heartbeat_at = ? WHERE screen = ?").run(
+    await c.query("UPDATE locks SET username = $1, session_hash = $2, acquired_at = $3, heartbeat_at = $4 WHERE screen = $5", [
       me.username,
       me.idHash,
       renewing ? lock.acquired_at : now,
       now,
       screen,
-    );
+    ]);
     if (!renewing) {
       writeMarker(config.recordingsDir, screen, me.username);
-      logEvent(db, { username: me.username, screen, type: "screen.taken", now });
+      await logEvent(c, { username: me.username, screen, type: "screen.taken", now });
     }
     return { ok: true };
   });
 }
 
-export function heartbeatScreen(db, config, me, screen, now = Date.now()) {
-  const lock = db.prepare("SELECT * FROM locks WHERE screen = ?").get(screen);
+export async function heartbeatScreen(db, config, me, screen, now = Date.now()) {
+  const lock = await db.one("SELECT * FROM locks WHERE screen = $1", [screen]);
   if (!lock || lock.session_hash !== me.idHash || !isFresh(lock, config.lockTimeoutSeconds, now)) {
     return { ok: false, status: 409, message: "You no longer control this screen." };
   }
-  if (config.cameraRequired && !cameraLive(db, me.idHash, config.cameraTimeoutSeconds, now)) {
-    releaseScreen(db, config, me, screen, { reason: "camera_lost", now });
+  if (config.cameraRequired && !(await cameraLive(db, me.idHash, config.cameraTimeoutSeconds, now))) {
+    await releaseScreen(db, config, me, screen, { reason: "camera_lost", now });
     return { ok: false, status: 412, message: "Your camera stopped. The screen was released." };
   }
-  db.prepare("UPDATE locks SET heartbeat_at = ? WHERE screen = ?").run(now, screen);
+  // Only extends the lock if it is still this session's (no resurrection after a force release).
+  const updated = await db.query("UPDATE locks SET heartbeat_at = $1 WHERE screen = $2 AND session_hash = $3", [now, screen, me.idHash]);
+  if (updated.rowCount !== 1) return { ok: false, status: 409, message: "You no longer control this screen." };
   return { ok: true };
 }
 
-export function releaseScreen(db, config, me, screen, { force = false, reason = "released", now = Date.now() } = {}) {
-  return tx(db, () => {
-    const lock = db.prepare("SELECT * FROM locks WHERE screen = ?").get(screen);
+export async function releaseScreen(db, config, me, screen, { force = false, reason = "released", now = Date.now() } = {}) {
+  return tx(db, async (c) => {
+    const lock = await c.one("SELECT * FROM locks WHERE screen = $1 FOR UPDATE", [screen]);
     if (!lock?.username) return { ok: true };
     if (!force && lock.session_hash !== me.idHash) return { ok: false, status: 403, message: "Only the person on the screen can release it." };
-    db.prepare("UPDATE locks SET username = NULL, session_hash = NULL, acquired_at = NULL, heartbeat_at = NULL WHERE screen = ?").run(screen);
+    await c.query("UPDATE locks SET username = NULL, session_hash = NULL, acquired_at = NULL, heartbeat_at = NULL WHERE screen = $1", [screen]);
     removeMarker(config.recordingsDir, screen);
-    logEvent(db, {
+    await logEvent(c, {
       username: me.username,
       screen,
       type: force ? "screen.force_released" : `screen.${reason}`,
@@ -109,35 +112,43 @@ export function releaseScreen(db, config, me, screen, { force = false, reason = 
   });
 }
 
-export function setAdminLock(db, config, me, screen, locked, now = Date.now()) {
-  if (locked) releaseScreen(db, config, me, screen, { force: true, now });
-  db.prepare("UPDATE locks SET admin_locked = ? WHERE screen = ?").run(locked ? 1 : 0, screen);
-  logEvent(db, { username: me.username, screen, type: locked ? "screen.admin_locked" : "screen.admin_unlocked", now });
+export async function setAdminLock(db, config, me, screen, locked, now = Date.now()) {
+  if (locked) await releaseScreen(db, config, me, screen, { force: true, now });
+  await db.query("UPDATE locks SET admin_locked = $1 WHERE screen = $2", [locked ? 1 : 0, screen]);
+  await logEvent(db, { username: me.username, screen, type: locked ? "screen.admin_locked" : "screen.admin_unlocked", now });
   return { ok: true };
 }
 
 /** Releases locks without a heartbeat (closed tab, lost network) and removes their markers. */
-export function sweepStaleLocks(db, config, now = Date.now()) {
-  const stale = db
-    .prepare("SELECT screen, username FROM locks WHERE username IS NOT NULL AND (heartbeat_at IS NULL OR heartbeat_at < ?)")
-    .all(now - config.lockTimeoutSeconds * 1000);
+export async function sweepStaleLocks(db, config, now = Date.now()) {
+  const cutoff = now - config.lockTimeoutSeconds * 1000;
+  const stale = await db.many("SELECT screen, username FROM locks WHERE username IS NOT NULL AND (heartbeat_at IS NULL OR heartbeat_at < $1)", [cutoff]);
+  let released = 0;
   for (const lock of stale) {
-    tx(db, () => {
-      db.prepare("UPDATE locks SET username = NULL, session_hash = NULL, acquired_at = NULL, heartbeat_at = NULL WHERE screen = ?").run(lock.screen);
+    const done = await tx(db, async (c) => {
+      // Re-checked under the row lock: a heartbeat that arrived meanwhile keeps the screen.
+      const row = await c.one(
+        `UPDATE locks SET username = NULL, session_hash = NULL, acquired_at = NULL, heartbeat_at = NULL
+         WHERE screen = $1 AND username IS NOT NULL AND (heartbeat_at IS NULL OR heartbeat_at < $2) RETURNING screen`,
+        [lock.screen, cutoff],
+      );
+      if (!row) return false;
       removeMarker(config.recordingsDir, lock.screen);
-      logEvent(db, { username: lock.username, screen: lock.screen, type: "screen.expired", now });
+      await logEvent(c, { username: lock.username, screen: lock.screen, type: "screen.expired", now });
+      return true;
     });
+    if (done) released += 1;
   }
   // A marker must never outlive its lock (crash between DB and file writes).
+  const held = new Set((await db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map((r) => r.screen));
   for (let n = 1; n <= config.screenCount; n += 1) {
-    const lock = db.prepare("SELECT username FROM locks WHERE screen = ?").get(n);
-    if (!lock?.username) removeMarker(config.recordingsDir, n);
+    if (!held.has(n)) removeMarker(config.recordingsDir, n);
   }
-  return stale.length;
+  return released;
 }
 
 /** The screen a session may reach through the proxy, or null. */
-export function canUseScreen(db, config, me, screen, now = Date.now()) {
-  const lock = db.prepare("SELECT * FROM locks WHERE screen = ?").get(screen);
+export async function canUseScreen(db, config, me, screen, now = Date.now()) {
+  const lock = await db.one("SELECT * FROM locks WHERE screen = $1", [screen]);
   return Boolean(lock && !lock.admin_locked && lock.session_hash === me.idHash && isFresh(lock, config.lockTimeoutSeconds, now));
 }

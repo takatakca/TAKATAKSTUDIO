@@ -12,26 +12,26 @@ function stamp(now) {
   return new Date(now).toISOString().replace(/[:.]/g, "-");
 }
 
-export function appendCameraChunk(db, recordingsDir, me, chunk, now = Date.now()) {
+export async function appendCameraChunk(db, recordingsDir, me, chunk, now = Date.now()) {
   if (!chunk.length) return { ok: false, status: 400, message: "Empty chunk." };
   if (chunk.length > MAX_CHUNK_BYTES) return { ok: false, status: 413, message: "Chunk too large." };
-  let row = db.prepare("SELECT file FROM camera WHERE session_hash = ?").get(me.idHash);
-  if (!row) {
-    const day = new Date(now).toISOString().slice(0, 10);
-    const file = join("webcam", me.username, day, `${stamp(now)}_${me.idHash.slice(0, 8)}.webm`);
-    db.prepare("INSERT INTO camera (session_hash, username, file, started_at, last_chunk_at, bytes) VALUES (?, ?, ?, ?, ?, 0)").run(
-      me.idHash,
-      me.username,
-      file,
-      now,
-      now,
-    );
-    row = { file };
-  }
+  const day = new Date(now).toISOString().slice(0, 10);
+  const candidate = join("webcam", me.username, day, `${stamp(now)}_${me.idHash.slice(0, 8)}.webm`);
+  // One file per session: the first chunk inserts the row, later chunks reuse its file.
+  await db.query(
+    `INSERT INTO camera (session_hash, username, file, started_at, last_chunk_at, bytes)
+     VALUES ($1, $2, $3, $4, $4, 0) ON CONFLICT (session_hash) DO NOTHING`,
+    [me.idHash, me.username, candidate, now],
+  );
+  const row = await db.one("SELECT file FROM camera WHERE session_hash = $1", [me.idHash]);
   const absolute = join(recordingsDir, row.file);
   mkdirSync(join(absolute, ".."), { recursive: true });
   appendFileSync(absolute, chunk);
-  db.prepare("UPDATE camera SET last_chunk_at = ?, bytes = bytes + ? WHERE session_hash = ?").run(now, chunk.length, me.idHash);
+  await db.query("UPDATE camera SET last_chunk_at = GREATEST(last_chunk_at, $1), bytes = bytes + $2 WHERE session_hash = $3", [
+    now,
+    chunk.length,
+    me.idHash,
+  ]);
   return { ok: true };
 }
 
