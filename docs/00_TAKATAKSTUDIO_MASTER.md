@@ -95,3 +95,16 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - APRÈS — Sur PostgreSQL 16 réel : Salle de contrôle 24/24, moteur 12/12. Vrais processus, sauvegarde et restauration vérifiés. CI GitHub verte sur `5cf48cd` (PR #3). Non vérifié : build Docker (pas de démon ici). Rien de déployé ni envoyé. Détails : `08_POSTGRESQL_MIGRATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-06 17:15 EST — Finalisation vérifiée en direct (Taktak)
+
+- AVANT — PR #3 fusionnée (`9bfe191`), CI verte sur main. Pas d'accès Coolify ni Docker depuis la session.
+- PENDANT — Ajout de la CI `Compose smoke`, qui démarre la vraie pile de production à chaque push. PostgreSQL épinglé en 16.15-bookworm avec son digest. L'archiver copie aussi les dumps PostgreSQL vers Drive.
+- APRÈS — Tout est vert en direct (run 47706933267) :
+  - santé de l'app ;
+  - données conservées après redémarrage ;
+  - sauvegarde puis restauration ;
+  - image des écrans construite.
+- Reste à Matt avant LIVE : serveur Coolify, domaine, secrets, consentements. Détails : `09_FINALISATION_CHECKPOINT.md`.
+
+— Taktak

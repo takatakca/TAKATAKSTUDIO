@@ -85,7 +85,9 @@ Added for the team:
 - The schema is versioned (`schema_migrations`) and applied at start-up under an advisory lock, so two starting containers never migrate at once.
 - Screen grabs, SMS codes and password failures are decided inside PostgreSQL (row locks / atomic counters): two people clicking the same screen at once cannot both get it, one code opens one session, parallel wrong passwords all count.
 - `/healthz` answers 200 only when PostgreSQL answers.
-- Backup: `control-db-backup` writes `control_room-<UTC>.sql.gz` every 24 h into the `control-db-backups` volume. Restore into an empty database with `gunzip -c FILE | psql`. Copying those dumps off the server is not automated yet.
+- Backup: `control-db-backup` writes `control_room-<UTC>.sql.gz` at start and every 24 h into the `control-db-backups` volume (14 days kept). Restore into an empty database with `gunzip -c FILE | psql`. Once `GDRIVE_RCLONE_TOKEN` is set, the archiver also copies these dumps to `<ARCHIVE_REMOTE>/db-backups` (copy, never move).
+- PostgreSQL image pinned: `postgres:16.15-bookworm@sha256:5264710b…a8d9`. To upgrade, change tag and digest together; the CI warns when the tag moves.
+- CI `Compose smoke` builds and starts this exact compose file on every push (database, backup, app; screens image built separately) and checks health, restart persistence and a real backup restore.
 
 ## Security in brief
 

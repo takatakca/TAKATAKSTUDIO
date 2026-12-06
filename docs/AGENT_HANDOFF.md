@@ -111,3 +111,11 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - les étapes avant LIVE.
 
 — Taktak
+
+## 2026-12-06 — Finalisation (Taktak)
+
+- La CI `compose-smoke.yml` est la preuve de déploiement : elle démarre le vrai compose à chaque push. Ne pas la contourner.
+- PostgreSQL est épinglé par digest. Pour le mettre à jour, changer le tag et le digest ensemble.
+- Le LIVE attend uniquement les gestes de Matt listés dans `09_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
