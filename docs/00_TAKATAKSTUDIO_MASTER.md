@@ -92,6 +92,6 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 
 - AVANT — Repris du blocage critique de l'audit de 22:30 : les deux stockages sont SQLite, la règle impose PostgreSQL sur Coolify (MongoDB interdit). Branche `taktak/postgresql-20261205` depuis `e1e6717`.
 - PENDANT — Salle de contrôle et moteur créatif migrés vers PostgreSQL avec un client intégré sans dépendance (Node / Python standard). Schémas versionnés, migrations sous verrou. Décisions sensibles prises en base : un détenteur par écran, une session par code SMS, échecs comptés. Compose : `control-db` (postgres 16 interne) + sauvegarde nuitière. `.env.example` ajouté (il était exclu par `.gitignore`). Copie unique depuis SQLite disponible pour les deux surfaces. CI : service PostgreSQL, deux suites.
-- APRÈS — Sur PostgreSQL 16 réel : Salle de contrôle 24/24, moteur 12/12. Vrais processus, sauvegarde et restauration vérifiés. Non vérifié : build Docker (pas de démon ici), CI GitHub (au push). Rien de déployé ni envoyé. Détails : `08_POSTGRESQL_MIGRATION_CHECKPOINT.md`.
+- APRÈS — Sur PostgreSQL 16 réel : Salle de contrôle 24/24, moteur 12/12. Vrais processus, sauvegarde et restauration vérifiés. CI GitHub verte sur `5cf48cd` (PR #3). Non vérifié : build Docker (pas de démon ici). Rien de déployé ni envoyé. Détails : `08_POSTGRESQL_MIGRATION_CHECKPOINT.md`.
 
 — Taktak

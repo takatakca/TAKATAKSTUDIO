@@ -58,11 +58,11 @@ Serveur PostgreSQL 16.15 local, authentification SCRAM-SHA-256. Aucun faux : les
 | Sauvegarde `pg_dump` (même commande que le compose) + restauration dans une base vide | OK, données retrouvées |
 | `docker compose config` (prod et dev) | valide ; refuse de démarrer sans `CONTROL_DB_PASSWORD` |
 | Imports SQLite → PostgreSQL | testés (copie, séquences, refus d'une 2ᵉ importation) |
+| CI GitHub sur `5cf48cd` (postgres:16, Python + Node) | **verte** — runs 47606057977 (push) et 47606083392 (PR #3) |
 
 ## Non vérifié / bloqué (honnête)
 
 - **Build Docker des images** : pas de démon Docker dans cette session. `docker compose build/up` reste à faire sur le serveur Coolify (ou en CI).
-- **CI GitHub** : le nouveau workflow tournera au push ; résultat à lire sur la PR.
 - **Image `postgres:16-bookworm`** : étiquette majeure, pas épinglée au correctif. À épingler (ex. `16.x-bookworm`) au moment du déploiement.
 - **Copie des sauvegardes hors serveur** : non automatisée (les dumps restent dans le volume `control-db-backups`).
 - **Toujours requis avant LIVE** (inchangé depuis l'audit) :
@@ -70,18 +70,18 @@ Serveur PostgreSQL 16.15 local, authentification SCRAM-SHA-256. Aucun faux : les
   - domaine `PUBLIC_ORIGIN` ;
   - secrets Twilio Verify et jeton rclone saisis par Matt dans Coolify ;
   - consentement écrit des 3 personnes à l'enregistrement.
+- PR : https://github.com/takatakca/TAKATAKSTUDIO/pull/3 — note Drive : « 2026-12-05 — TAKATAKSTUDIO — Migration PostgreSQL (PR #3) — Taktak ».
 - Aucun déploiement, aucun SMS, courriel, achat, abonnement, appel fournisseur ni publication. Aucun secret lu ni écrit. Aucun WordPress, aucun MongoDB.
 
 ## Suite logique
 
-1. Lire la CI de la PR ; corriger si besoin.
-2. Revue puis fusion par Matt.
-3. Sur le serveur Coolify choisi :
+1. Revue puis fusion par Matt.
+2. Sur le serveur Coolify choisi :
    - créer la ressource Compose ;
    - saisir les variables de `.env.example` ;
    - lancer `docker compose up` ;
    - vérifier `/healthz` ;
    - lancer `node bin/admin.mjs status`.
-4. Demander l'oui de Matt avant le premier SMS réel (`prepare` des 3 comptes).
+3. Demander l'oui de Matt avant le premier SMS réel (`prepare` des 3 comptes).
 
 — Taktak
