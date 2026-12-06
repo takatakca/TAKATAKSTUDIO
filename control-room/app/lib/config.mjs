@@ -15,7 +15,8 @@ export function loadConfig(env = process.env) {
   const config = {
     production,
     port: int(env.PORT, 8080),
-    dataDir: env.DATA_DIR ?? "./data",
+    // PostgreSQL only (self-hosted on Coolify). Example: postgres://control:***@control-db:5432/control_room
+    databaseUrl: (env.DATABASE_URL ?? "").trim(),
     recordingsDir: env.RECORDINGS_DIR ?? "./recordings",
     screenCount: Math.min(int(env.SCREEN_COUNT, 6), 12),
     screenUrlTemplate: env.SCREEN_URL_TEMPLATE ?? "http://screen-{n}:3000",
@@ -36,6 +37,8 @@ export function loadConfig(env = process.env) {
     },
   };
   const problems = [];
+  if (!config.databaseUrl) problems.push("DATABASE_URL is required (PostgreSQL, for example postgres://control:password@control-db:5432/control_room).");
+  else if (!/^postgres(ql)?:\/\//.test(config.databaseUrl)) problems.push("DATABASE_URL must be a PostgreSQL URL (postgres://…). MongoDB and SQLite are not used.");
   if (smsMode !== "twilio" && smsMode !== "console") problems.push("SMS_MODE must be twilio or console.");
   if (production && smsMode === "console") problems.push("SMS_MODE=console is refused in production: every login needs a real SMS code.");
   if (smsMode === "twilio" && (!config.twilio.accountSid || !config.twilio.authToken || !config.twilio.verifyServiceSid)) {

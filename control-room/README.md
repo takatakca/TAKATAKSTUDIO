@@ -32,7 +32,8 @@ Added for the team:
 
 | Folder | What it is |
 |---|---|
-| `app/` | The Salle de contrôle web app (Node 22, no dependencies): accounts, SMS, locks, camera, notes, wall, protected relay to the screens. |
+| `app/` | The Salle de contrôle web app (Node 22, no dependencies): accounts, SMS, locks, camera, notes, wall, protected relay to the screens. Data in **PostgreSQL** (`DATABASE_URL`), through a built-in client (`app/lib/pg.mjs`). |
+| `control-db` (compose) | PostgreSQL 16, self-hosted on the same Coolify server, internal network only. `control-db-backup` dumps it every night (14 days kept). |
 | `screen/` | A screen's image: KDE desktop + Discover/Flathub + Cursor, VS Code, git/gh, Claude Code, Codex + the recorder. |
 | `archiver/` | rclone: 30 days on the server, then Google Drive. |
 | `docker-compose.yml` | The whole stack for Coolify. |
@@ -45,6 +46,7 @@ Added for the team:
 3. **Variables**: the ones in `.env.example`.
    - `PUBLIC_ORIGIN` = the exact domain.
    - `SCREEN_PASSWORD` = a long random value (`openssl rand -hex 24`).
+   - `CONTROL_DB_PASSWORD` = the PostgreSQL password (`openssl rand -hex 24`, letters and digits only). The app builds its `DATABASE_URL` from it; the database has no port and no domain.
 4. **Twilio Verify**: Twilio Console → Verify → Services → create "TAKATAK Salle de contrôle". Copy its SID into `TWILIO_VERIFY_SERVICE_SID`, along with the account SID and auth token.
 5. **Google Drive**:
    - on a computer, run `rclone authorize "drive"`, sign in with the Google account that will hold the archives, and paste the JSON it prints into `GDRIVE_RCLONE_TOKEN`;
@@ -62,6 +64,7 @@ Added for the team:
    Each command prints a one-time link (48 h). Send it to the person: they choose their password there. Then they log in with password + SMS code.
    - `node bin/admin.mjs status` shows the accounts and screens.
    - `node bin/admin.mjs logout-all` signs everyone out.
+   - `node bin/admin.mjs import-sqlite <file>`: one-time copy of a SQLite file from before 2026-12-05 (none was ever deployed; refused if PostgreSQL already has data).
 8. **Accounts inside the screens**: log in, take each screen and **type in the ChatGPT, Claude, GitHub and Cursor accounts yourself**, plus `gh auth login` in the terminal to push to GitHub. Each screen keeps its own sign-ins (`screen-N` volume) after restarts. Never send these passwords by chat or email.
 9. **Files**: the Selkies sidebar of each screen (left edge) has the "Upload" and "Download" buttons for sending files from your computer and retrieving them (present in Selkies, to be tested end to end on the server). Inside the screen, Dolphin handles the folders.
 
@@ -76,6 +79,14 @@ Added for the team:
 - **Partager la disposition** (administrator): the layout becomes the starting point for every device. **Disposition partagée** brings it back to this device.
 - **Journal**: notes (everyone). The administrator also sees the access log and recordings.
 
+## Data (PostgreSQL)
+
+- Since 2026-12-05 the accounts, sessions, locks, journal, notes and shared layout live in PostgreSQL (owner rule: PostgreSQL on Coolify only, never MongoDB; SQLite was replaced). Recordings stay files in the `recordings` volume.
+- The schema is versioned (`schema_migrations`) and applied at start-up under an advisory lock, so two starting containers never migrate at once.
+- Screen grabs, SMS codes and password failures are decided inside PostgreSQL (row locks / atomic counters): two people clicking the same screen at once cannot both get it, one code opens one session, parallel wrong passwords all count.
+- `/healthz` answers 200 only when PostgreSQL answers.
+- Backup: `control-db-backup` writes `control_room-<UTC>.sql.gz` every 24 h into the `control-db-backups` volume. Restore into an empty database with `gunzip -c FILE | psql`. Copying those dumps off the server is not automated yet.
+
 ## Security in brief
 
 - Passwords are scrypt hashes. Sessions and links are stored hashed. Cookies are `HttpOnly; SameSite=Strict; Secure`. Every write checks the Origin. A strict CSP is set.
@@ -86,9 +97,10 @@ Added for the team:
 ## Local test
 
 ```sh
-cd control-room/app && npm test          # 16 tests, no Docker
+# Tests use a real PostgreSQL (each test gets its own schema, dropped at the end):
+cd control-room/app && TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/control_room_test npm test   # 24 tests
 cd control-room
-printf 'SCREEN_PASSWORD=%s\nPUBLIC_ORIGIN=http://127.0.0.1:8080\n' "$(openssl rand -hex 16)" > /tmp/cr.env
+printf 'SCREEN_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPUBLIC_ORIGIN=http://127.0.0.1:8080\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/cr.env
 docker compose --env-file /tmp/cr.env -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 docker compose --env-file /tmp/cr.env -f docker-compose.yml -f docker-compose.dev.yml exec control-room node bin/admin.mjs prepare takatak you@example.ca +15145550100
 # Open http://127.0.0.1:8080 (exactly this address). The SMS code appears in: docker compose ... logs control-room

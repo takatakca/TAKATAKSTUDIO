@@ -31,8 +31,8 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 const PAGE_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
 
-export function createServer({ config, db, sms, now = () => Date.now() }) {
-  ensureScreens(db, config.screenCount);
+export async function createServer({ config, db, sms, now = () => Date.now() }) {
+  await ensureScreens(db, config.screenCount);
   const tunnels = new Map(); // screen -> Set(close)
   const isSupervisor = (me) => config.supervisors.includes(me.username);
 
@@ -144,19 +144,23 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
     const url = new URL(req.url, "http://local");
     const path = url.pathname;
     const jar = cookies(req);
-    const me = getSession(db, jar.cr_session, now());
+    const me = await getSession(db, jar.cr_session, now());
 
     // Screens: authorized pass-through only.
     const screenMatch = /^\/s(\d{2})(\/|$)/.exec(path);
     if (screenMatch) {
       const screen = Number(screenMatch[1]);
       if (!screenMatch[2]) return send(res, 301, "", { location: `/s${screenMatch[1]}/${url.search}` });
-      if (!me || !canUseScreen(db, config, me, screen, now())) return send(res, 403, "Take this screen in the Control Room first.");
+      if (!me || !(await canUseScreen(db, config, me, screen, now()))) return send(res, 403, "Take this screen in the Control Room first.");
       return proxyHttp(req, res, config, screen);
     }
 
     if (req.method === "GET") {
-      if (path === "/healthz") return json(res, 200, { ok: true });
+      if (path === "/healthz") {
+        // Healthy only when PostgreSQL answers.
+        await db.one("SELECT 1 AS ok");
+        return json(res, 200, { ok: true });
+      }
       if (path === "/") return me ? page(res, "index.html") : send(res, 302, "", { location: "/login" });
       if (path === "/login") return page(res, "login.html");
       if (path === "/setup") return page(res, "setup.html");
@@ -165,7 +169,7 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
         if (!me || !isSupervisor(me)) return send(res, 403, "Forbidden");
         const full = safeRecordingPath(config.recordingsDir, decodeURIComponent(path.slice("/recordings/".length)));
         if (!full) return send(res, 404, "Not found");
-        logEvent(db, { username: me.username, type: "recording.viewed", detail: path.slice(12), now: now() });
+        await logEvent(db, { username: me.username, type: "recording.viewed", detail: path.slice(12), now: now() });
         return streamRecording(req, res, full);
       }
     }
@@ -176,7 +180,7 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
     // Public API: setup and login.
     if (req.method === "POST" && path === "/api/setup") {
       const body = await readJson(req);
-      const result = completeSetup(db, { token: body.token, password: body.password, now: now() });
+      const result = await completeSetup(db, { token: body.token, password: body.password, now: now() });
       return json(res, result.ok ? 200 : 400, result);
     }
     if (req.method === "POST" && path === "/api/login") {
@@ -210,35 +214,35 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
     if (!me) return json(res, 401, { ok: false, message: "Log in first." });
 
     if (req.method === "POST" && path === "/api/logout") {
-      for (const row of db.prepare("SELECT screen FROM locks WHERE session_hash = ?").all(me.idHash)) closeTunnels(row.screen);
-      endSession(db, jar.cr_session, now());
+      for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) closeTunnels(row.screen);
+      await endSession(db, jar.cr_session, now());
       return send(res, 200, JSON.stringify({ ok: true }), { "content-type": "application/json; charset=utf-8", "set-cookie": `cr_session=; ${cookieOptions(0)}` });
     }
     if (req.method === "GET" && path === "/api/me") {
       return json(res, 200, { ok: true, username: me.username, supervisor: isSupervisor(me), screenCount: config.screenCount, cameraRequired: config.cameraRequired });
     }
-    if (req.method === "GET" && path === "/api/screens") return json(res, 200, { ok: true, screens: listScreens(db, config, me, now()) });
+    if (req.method === "GET" && path === "/api/screens") return json(res, 200, { ok: true, screens: await listScreens(db, config, me, now()) });
 
     const action = /^\/api\/screens\/(\d{1,2})\/(take|heartbeat|release|admin-lock)$/.exec(path);
     if (req.method === "POST" && action) {
       const screen = Number(action[1]);
       if (screen < 1 || screen > config.screenCount) return json(res, 404, { ok: false, message: "Unknown screen." });
       let result;
-      if (action[2] === "take") result = takeScreen(db, config, me, screen, now());
-      else if (action[2] === "heartbeat") result = heartbeatScreen(db, config, me, screen, now());
+      if (action[2] === "take") result = await takeScreen(db, config, me, screen, now());
+      else if (action[2] === "heartbeat") result = await heartbeatScreen(db, config, me, screen, now());
       else if (action[2] === "release") {
         const body = await readJson(req);
         const force = body.force === true;
         if (force && !isSupervisor(me)) return json(res, 403, { ok: false, message: "Only the administrator can free someone else's screen." });
-        result = releaseScreen(db, config, me, screen, { force, now: now() });
+        result = await releaseScreen(db, config, me, screen, { force, now: now() });
       } else {
         if (!isSupervisor(me)) return json(res, 403, { ok: false, message: "Administrator only." });
         const body = await readJson(req);
-        result = setAdminLock(db, config, me, screen, body.locked === true, now());
+        result = await setAdminLock(db, config, me, screen, body.locked === true, now());
       }
-      if (!canUseScreen(db, config, me, screen, now())) {
+      if (!(await canUseScreen(db, config, me, screen, now()))) {
         // Whoever no longer holds the screen loses its open streams.
-        const lock = db.prepare("SELECT session_hash FROM locks WHERE screen = ?").get(screen);
+        const lock = await db.one("SELECT session_hash FROM locks WHERE screen = $1", [screen]);
         if (!lock?.session_hash) closeTunnels(screen);
       }
       return json(res, result.ok ? 200 : result.status, result);
@@ -246,20 +250,20 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
 
     if (req.method === "POST" && path === "/api/camera") {
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
-      const result = appendCameraChunk(db, config.recordingsDir, me, chunk, now());
+      const result = await appendCameraChunk(db, config.recordingsDir, me, chunk, now());
       return json(res, result.ok ? 200 : result.status, result);
     }
 
     if (path === "/api/notes") {
       if (req.method === "GET") {
-        return json(res, 200, { ok: true, notes: db.prepare("SELECT id, at, username, screen, text FROM notes ORDER BY at DESC LIMIT 200").all() });
+        return json(res, 200, { ok: true, notes: await db.many("SELECT id, at, username, screen, text FROM notes ORDER BY at DESC, id DESC LIMIT 200") });
       }
       if (req.method === "POST") {
         const body = await readJson(req);
         const text = String(body.text ?? "").trim().slice(0, 2000);
         const screen = Number.isInteger(body.screen) && body.screen >= 1 && body.screen <= config.screenCount ? body.screen : null;
         if (!text) return json(res, 400, { ok: false, message: "Write a note first." });
-        db.prepare("INSERT INTO notes (at, username, screen, text) VALUES (?, ?, ?, ?)").run(now(), me.username, screen, text);
+        await db.query("INSERT INTO notes (at, username, screen, text) VALUES ($1, $2, $3, $4)", [now(), me.username, screen, text]);
         return json(res, 200, { ok: true });
       }
     }
@@ -267,7 +271,7 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
     if (path === "/api/layout") {
       // The wall layout shared with every device (Food Hub "Share layout"); each device keeps its own otherwise.
       if (req.method === "GET") {
-        const row = db.prepare("SELECT value FROM settings WHERE key = 'wall'").get();
+        const row = await db.one("SELECT value FROM settings WHERE key = 'wall'");
         return json(res, 200, { ok: true, wall: row ? parseWall(row.value) : null });
       }
       if (req.method === "PUT") {
@@ -275,17 +279,18 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
         if (!isSupervisor(me)) return json(res, 403, { ok: false, message: "Administrator only." });
         const body = await readJson(req);
         const wall = parseWall(body.wall);
-        db.prepare(
-          "INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('wall', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
-        ).run(JSON.stringify(wall), me.username, now());
-        logEvent(db, { username: me.username, type: "layout.shared", now: now() });
+        await db.query(
+          "INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('wall', $1, $2, $3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+          [JSON.stringify(wall), me.username, now()],
+        );
+        await logEvent(db, { username: me.username, type: "layout.shared", now: now() });
         return json(res, 200, { ok: true, wall });
       }
     }
 
     if (req.method === "GET" && path === "/api/events") {
       if (!isSupervisor(me)) return json(res, 403, { ok: false, message: "Administrator only." });
-      return json(res, 200, { ok: true, events: db.prepare("SELECT id, at, username, screen, type, detail FROM events ORDER BY id DESC LIMIT 300").all() });
+      return json(res, 200, { ok: true, events: await db.many("SELECT id, at, username, screen, type, detail FROM events ORDER BY id DESC LIMIT 300") });
     }
     if (req.method === "GET" && path === "/api/recordings") {
       if (!isSupervisor(me)) return json(res, 403, { ok: false, message: "Administrator only." });
@@ -304,28 +309,32 @@ export function createServer({ config, db, sms, now = () => Date.now() }) {
     });
   });
 
-  server.on("upgrade", (req, socket, head) => {
-    const match = /^\/s(\d{2})\//.exec(new URL(req.url, "http://local").pathname);
-    const me = getSession(db, cookies(req).cr_session, now());
-    const screen = match ? Number(match[1]) : 0;
-    if (!match || !me || !canUseScreen(db, config, me, screen, now())) {
-      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
-      return;
+  server.on("upgrade", async (req, socket, head) => {
+    try {
+      const match = /^\/s(\d{2})\//.exec(new URL(req.url, "http://local").pathname);
+      const me = await getSession(db, cookies(req).cr_session, now());
+      const screen = match ? Number(match[1]) : 0;
+      if (!match || !me || !(await canUseScreen(db, config, me, screen, now()))) {
+        socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+        return;
+      }
+      const close = proxyUpgrade(req, socket, head, config, screen);
+      if (!tunnels.has(screen)) tunnels.set(screen, new Set());
+      tunnels.get(screen).add(close);
+      socket.on("close", () => tunnels.get(screen)?.delete(close));
+    } catch (error) {
+      console.error("[control-room]", error.message);
+      socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
     }
-    const close = proxyUpgrade(req, socket, head, config, screen);
-    if (!tunnels.has(screen)) tunnels.set(screen, new Set());
-    tunnels.get(screen).add(close);
-    socket.on("close", () => tunnels.get(screen)?.delete(close));
   });
 
-  const sweep = () => {
-    const before = new Set(db.prepare("SELECT screen FROM locks WHERE username IS NOT NULL").all().map((r) => r.screen));
-    sweepStaleLocks(db, config, now());
-    for (const screen of before) {
-      if (!db.prepare("SELECT username FROM locks WHERE screen = ?").get(screen)?.username) closeTunnels(screen);
-    }
+  const sweep = async () => {
+    const before = new Set((await db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map((r) => r.screen));
+    await sweepStaleLocks(db, config, now());
+    const still = new Set((await db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map((r) => r.screen));
+    for (const screen of before) if (!still.has(screen)) closeTunnels(screen);
   };
-  const timer = setInterval(sweep, 15_000);
+  const timer = setInterval(() => sweep().catch((error) => console.error("[control-room] sweep:", error.message)), 15_000);
   timer.unref();
   server.on("close", () => clearInterval(timer));
   server.sweep = sweep;
@@ -338,8 +347,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     for (const problem of problems) console.error(`[control-room] ${problem}`);
     process.exit(1);
   }
-  const db = openDb(join(config.dataDir, "control-room.sqlite3"));
+  const db = await openDb(config.databaseUrl);
   const sms = createSms(config);
-  const server = createServer({ config, db, sms });
+  const server = await createServer({ config, db, sms });
+  const stop = () => server.close(() => db.end().finally(() => process.exit(0)));
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
   server.listen(config.port, () => console.log(`[control-room] listening on ${config.port} (${config.screenCount} screens, SMS ${sms.mode})`));
 }

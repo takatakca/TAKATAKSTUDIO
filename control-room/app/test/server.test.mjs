@@ -35,13 +35,13 @@ async function listen(server) {
 async function start() {
   const screen = fakeScreen();
   const screenPort = await listen(screen.server);
-  const ctx = setup({ SCREEN_URL_TEMPLATE: `http://127.0.0.1:${screenPort}` });
-  const app = createServer({ config: ctx.config, db: ctx.db, sms: ctx.sms });
+  const ctx = await setup({ SCREEN_URL_TEMPLATE: `http://127.0.0.1:${screenPort}` });
+  const app = await createServer({ config: ctx.config, db: ctx.db, sms: ctx.sms });
   const port = await listen(app);
   const base = `http://127.0.0.1:${port}`;
   for (const [username, phone] of [["sheroz", "+15145550100"], ["takatak", "+15145550101"]]) {
-    const token = prepareAccount(ctx.db, { username, email: `${username}@example.test`, phone });
-    completeSetup(ctx.db, { token, password: PASSWORD });
+    const token = await prepareAccount(ctx.db, { username, email: `${username}@example.test`, phone });
+    await completeSetup(ctx.db, { token, password: PASSWORD });
   }
   return { ...ctx, app, screen, base, port, close: () => { app.close(); screen.server.close(); } };
 }

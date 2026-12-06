@@ -31,11 +31,61 @@ x-screen: &screen
   networks: [screens, screens-out]
 
 services:
+  # PostgreSQL self-hosted on this Coolify server (owner rule 2026-12-05:
+  # PostgreSQL on Coolify only, never MongoDB). Internal network only: no
+  # published port, no domain.
+  control-db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: control
+      POSTGRES_DB: control_room
+      POSTGRES_PASSWORD: ${CONTROL_DB_PASSWORD:?set CONTROL_DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - control-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U control -d control_room"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [default]
+
+  # Nightly pg_dump of the Control Room database, kept 14 days in its own
+  # volume (restore: gunzip -c FILE | psql). Coolify does not back up a
+  # database that lives inside a Compose resource by itself.
+  control-db-backup:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f="/backups/control_room-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+          if pg_dump --no-owner --clean --if-exists | gzip > "$$f.part"; then mv "$$f.part" "$$f"; echo "backup ok $$f"; else rm -f "$$f.part"; echo "backup FAILED"; fi
+          find /backups -name 'control_room-*.sql.gz' -mtime +$${BACKUP_RETENTION_DAYS:-14} -delete
+          sleep 86400
+        done
+    environment:
+      PGHOST: control-db
+      PGUSER: control
+      PGDATABASE: control_room
+      PGPASSWORD: ${CONTROL_DB_PASSWORD:?set CONTROL_DB_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - control-db-backups:/backups
+    depends_on:
+      control-db:
+        condition: service_healthy
+    networks: [default]
+
   control-room:
     build: ./app
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # CONTROL_DB_PASSWORD: letters and digits only (it is placed in a URL).
+      DATABASE_URL: postgres://control:${CONTROL_DB_PASSWORD:?set CONTROL_DB_PASSWORD}@control-db:5432/control_room
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
       SMS_MODE: ${SMS_MODE:-twilio}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
@@ -46,12 +96,18 @@ services:
       SUPERVISORS: ${SUPERVISORS:-takatak}
       CAMERA_REQUIRED: ${CAMERA_REQUIRED:-true}
     volumes:
-      - control-data:/data
       - recordings:/recordings
     expose:
       - "8080"
     networks: [default, screens]
-    depends_on: [screen-1, screen-2, screen-3, screen-4, screen-5, screen-6]
+    depends_on:
+      control-db: { condition: service_healthy }
+      screen-1: { condition: service_started }
+      screen-2: { condition: service_started }
+      screen-3: { condition: service_started }
+      screen-4: { condition: service_started }
+      screen-5: { condition: service_started }
+      screen-6: { condition: service_started }
 
   screen-1:
     <<: *screen
@@ -94,7 +150,8 @@ services:
     networks: [default]
 
 volumes:
-  control-data:
+  control-db:
+  control-db-backups:
   recordings:
   screen-1:
   screen-2:

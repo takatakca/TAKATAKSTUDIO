@@ -74,9 +74,12 @@ def handler_for(studio):
 
 
 if __name__ == '__main__':
-    path = Path(os.environ.get('STUDIO_DB', str(ROOT / 'data/studio.sqlite3')))
-    path.parent.mkdir(parents=True, exist_ok=True)
+    # PostgreSQL only (self-hosted on Coolify for any shared environment; a local
+    # PostgreSQL for development). SQLite and MongoDB are not used.
+    database = os.environ.get('STUDIO_DATABASE_URL', '')
+    if not database:
+        raise SystemExit('STUDIO_DATABASE_URL is required, for example postgres://studio:password@127.0.0.1:5432/takatakstudio')
     port = int(os.environ.get('STUDIO_PORT', '8787'))
-    server = ThreadingHTTPServer(('127.0.0.1', port), handler_for(Studio(path)))
+    server = ThreadingHTTPServer(('127.0.0.1', port), handler_for(Studio(database)))
     print(f'TAKATAKSTUDIO: http://127.0.0.1:{port} — local development only', flush=True)
     server.serve_forever()

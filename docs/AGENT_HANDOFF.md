@@ -92,3 +92,22 @@ See `06_PREMIUM_COST_SAFETY_CHECKPOINT.md` for the resumed source, user directio
 
 — STUDIO-ENGINE — Codex
 
+
+## 2026-12-05 — PostgreSQL (Taktak)
+
+Les deux stockages sont maintenant PostgreSQL :
+- Salle de contrôle : `DATABASE_URL`, service compose `control-db` ;
+- moteur : `STUDIO_DATABASE_URL`.
+
+SQLite est retiré du code applicatif. Il ne reste qu'un import unique, en lecture seule.
+
+Tests : `TEST_DATABASE_URL` obligatoire, sur un vrai serveur PostgreSQL.
+
+Ne jamais réintroduire SQLite ni MongoDB.
+
+Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
+- les preuves ;
+- ce qui n'est pas vérifié (build Docker, CI au push) ;
+- les étapes avant LIVE.
+
+— Taktak
