@@ -16,11 +16,14 @@ jobs:
         working-directory: control-room
     steps:
       - uses: actions/checkout@v4
-      - name: PostgreSQL image digest (pinned tag)
+      - name: PostgreSQL pin matches the registry
         run: |
           ref=$(grep -m1 -o 'postgres:16[^ ]*' docker-compose.yml)
           echo "compose uses: $ref"
-          docker buildx imagetools inspect "${ref%@*}" | sed -n 1,4p
+          case "$ref" in *@sha256:*) ;; *) echo "postgres image is not pinned by digest"; exit 1;; esac
+          live=$(docker buildx imagetools inspect "${ref%@*}" | awk '/^Digest:/{print $2}')
+          echo "registry digest for ${ref%@*}: $live"
+          [ "$live" = "${ref#*@}" ] || echo "::warning::the tag now points to $live (pinned image still used as pinned)"
       - name: Throwaway environment
         run: |
           {
@@ -55,8 +58,12 @@ jobs:
           echo "$out" | grep -c "^screen " | grep -qx 6
       - name: Backup written and restorable
         run: |
-          for i in $(seq 1 20); do docker compose logs control-db-backup | grep -q "backup ok" && break; sleep 3; done
+          # The first dump runs at boot, before the app has migrated; restart the
+          # real backup service now that data exists and wait for its 2nd dump.
+          docker compose restart control-db-backup
+          for i in $(seq 1 30); do [ "$(docker compose logs control-db-backup | grep -c 'backup ok')" -ge 2 ] && break; sleep 2; done
           docker compose logs control-db-backup
+          [ "$(docker compose logs control-db-backup | grep -c 'backup ok')" -ge 2 ]
           f=$(docker compose exec -T control-db-backup sh -c 'ls -1 /backups/control_room-*.sql.gz | tail -1')
           docker compose exec -T control-db psql -U control -d control_room -qc "CREATE DATABASE restore_check"
           docker compose exec -T control-db-backup sh -c "gunzip -c $f | psql -q -d restore_check" >/dev/null
