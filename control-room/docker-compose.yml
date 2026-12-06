@@ -35,7 +35,7 @@ services:
   # PostgreSQL on Coolify only, never MongoDB). Internal network only: no
   # published port, no domain.
   control-db:
-    image: postgres:16-bookworm
+    image: postgres:16.15-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_USER: control
@@ -55,7 +55,7 @@ services:
   # volume (restore: gunzip -c FILE | psql). Coolify does not back up a
   # database that lives inside a Compose resource by itself.
   control-db-backup:
-    image: postgres:16-bookworm
+    image: postgres:16.15-bookworm
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -146,6 +146,7 @@ services:
       RCLONE_CONFIG_GDRIVE_TOKEN: ${GDRIVE_RCLONE_TOKEN:-}
     volumes:
       - recordings:/recordings
+      - control-db-backups:/db-backups:ro
       - ./archiver/archive.sh:/archive.sh:ro
     networks: [default]
 
