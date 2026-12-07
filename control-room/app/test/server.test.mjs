@@ -298,3 +298,31 @@ test("administrator lock racing two sessions leaves no authorized screen holder"
     for(const headers of [first,admin]) assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
   } finally { t.close(); }
 });
+
+test("expired owner HTTP stream closes before another session takes screen", async () => {
+  const t = await start();
+  let request;
+  try {
+    const first=await login(t), second=await login(t,"takatak");
+    const post=(headers,path,body)=>fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+    for(const headers of [first,second]) {
+      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+      assert.equal((await post(headers,"/api/camera","chunk")).status,200);
+    }
+    assert.equal((await post(first,"/api/screens/1/take",{})).status,200);
+    let response;
+    await new Promise((resolve,reject)=>{
+      request=http.get(t.base+"/s01/slow-stream",{headers:first},res=>{
+        response=res; res.on("error",()=>{}); res.once("data",resolve);
+      });
+      request.on("error",reject);
+      setTimeout(()=>reject(new Error("stream timeout")),3000).unref();
+    });
+    const closed=new Promise(resolve=>response.once("close",resolve));
+    await t.db.query("UPDATE locks SET heartbeat_at=1 WHERE screen=1");
+    assert.equal((await post(second,"/api/screens/1/take",{})).status,200);
+    await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error("old stream survived")),3000).unref())]);
+    assert.equal((await fetch(t.base+"/s01/",{headers:first})).status,403);
+    assert.equal((await fetch(t.base+"/s01/",{headers:second})).status,200);
+  } finally {request?.destroy();t.close();}
+});
