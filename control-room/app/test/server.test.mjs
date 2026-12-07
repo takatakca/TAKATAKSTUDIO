@@ -85,6 +85,12 @@ test("a screen is reachable only by its holder; the screen password never reache
     const denied = await fetch(`${t.base}/s01/`, { headers });
     assert.equal(denied.status, 403, "not taken yet");
 
+    const noConsent = await fetch(`${t.base}/api/screens/1/take`, {method:"POST",headers,body:"{}"});
+    assert.equal(noConsent.status,403);
+    const deniedCamera = await fetch(`${t.base}/api/camera`, {method:"POST",headers,body:"unconsented"});
+    assert.equal(deniedCamera.status,403);
+    const grant = await fetch(`${t.base}/api/consent`, {method:"POST",headers,body:JSON.stringify({camera:true,screen:true,version:"2026-12-07"})});
+    assert.equal(grant.status,200);
     const noCam = await fetch(`${t.base}/api/screens/1/take`, { method: "POST", headers, body: "{}" });
     assert.equal(noCam.status, 412);
     const cam = await fetch(`${t.base}/api/camera`, { method: "POST", headers: { cookie: headers.cookie, origin: t.base }, body: Buffer.from("webm-bytes") });
@@ -134,10 +140,12 @@ test("a screen is reachable only by its holder; the screen password never reache
     });
     assert.match(anonymousWs, /403/);
 
-    const release = await fetch(`${t.base}/api/screens/1/release`, { method: "POST", headers, body: "{}" });
+    const release = await fetch(`${t.base}/api/consent`, { method: "POST", headers, body: JSON.stringify({camera:false,screen:false,version:"2026-12-07"}) });
     assert.equal(release.status, 200);
     assert.equal((await fetch(`${t.base}/s01/`, { headers })).status, 403);
 
+    assert.equal((await fetch(`${t.base}/api/camera`,{method:"POST",headers,body:"revoked"})).status,403);
+    assert.equal((await fetch(`${t.base}/api/screens/1/take`,{method:"POST",headers,body:"{}"})).status,403);
     const note = await fetch(`${t.base}/api/notes`, { method: "POST", headers, body: JSON.stringify({ text: "Client X: draft done", screen: 1 }) });
     assert.equal(note.status, 200);
     const notes = await (await fetch(`${t.base}/api/notes`, { headers })).json();
