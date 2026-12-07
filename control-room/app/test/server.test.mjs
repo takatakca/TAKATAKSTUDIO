@@ -260,3 +260,21 @@ test("consent withdrawal terminates an active HTTP stream", async () => {
     assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
   } finally { request?.destroy(); t.close(); }
 });
+
+test("logout racing consent and capture cannot restore a terminated session", async () => {
+  const t = await start();
+  try {
+    const headers = await login(t);
+    const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+    const grant = {camera:true,screen:true,version:"2026-12-07"};
+    assert.equal((await post("/api/consent",grant)).status,200);
+    assert.equal((await post("/api/camera","chunk")).status,200);
+    assert.equal((await post("/api/screens/1/take",{})).status,200);
+    const [logout,...racing] = await Promise.all([post("/api/logout",{}),post("/api/consent",grant),post("/api/camera","chunk"),post("/api/screens/1/heartbeat",{}),post("/api/screens/2/take",{})]);
+    assert.equal(logout.status,200);
+    for(const response of racing) assert.ok([200,401,403].includes(response.status));
+    assert.equal((await t.db.many("SELECT screen FROM locks WHERE session_hash IS NOT NULL")).length,0);
+    assert.equal((await t.db.many("SELECT session_hash FROM recording_consent WHERE camera OR screen")).length,0);
+    for(const path of ["/api/consent","/api/camera","/api/screens/1/take"]) assert.equal((await post(path,grant)).status,401);
+  } finally { t.close(); }
+});
