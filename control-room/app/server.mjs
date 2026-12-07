@@ -232,9 +232,21 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     }
     if (path === "/api/privacy/requests" && req.method === "POST") {
       const body = await readJson(req);
-      if (!["access","correction","deletion","withdrawal"].includes(body.kind) || typeof body.detail !== "string" || body.detail.length > 2000) return json(res,400,{ok:false});
+      if (!["access","correction","deletion","withdrawal","objection","portability"].includes(body.kind) || typeof body.detail !== "string" || body.detail.length > 2000) return json(res,400,{ok:false});
       const row = await db.one("INSERT INTO privacy_requests (username,kind,detail,created_at) VALUES ($1,$2,$3,$4) RETURNING id", [me.username,body.kind,body.detail,now()]);
       return json(res,201,{ok:true,id:row.id});
+    }
+    if (path === "/api/admin/privacy/requests" && req.method === "GET") {
+      if (!isSupervisor(me)) return json(res,403,{ok:false});
+      return json(res,200,{ok:true,requests:await db.many("SELECT id,username,kind,detail,created_at,status,reviewed_by,reviewed_at,review_note FROM privacy_requests ORDER BY id DESC LIMIT 200")});
+    }
+    const privacyReview = /^\/api\/admin\/privacy\/requests\/(\d+)$/.exec(path);
+    if (privacyReview && req.method === "POST") {
+      if (!isSupervisor(me)) return json(res,403,{ok:false});
+      const body = await readJson(req);
+      if (!["pending","in_review","resolved","rejected"].includes(body.status) || typeof body.note !== "string" || !body.note.trim() || body.note.length > 2000) return json(res,400,{ok:false});
+      const row = await db.one("UPDATE privacy_requests SET status=$1,review_note=$2,reviewed_by=$3,reviewed_at=$4 WHERE id=$5 RETURNING id",[body.status,body.note,me.username,now(),privacyReview[1]]);
+      return json(res,row?200:404,{ok:!!row});
     }
     if (path === "/api/privacy/requests" && req.method === "GET") {
       return json(res,200,{ok:true,requests:await db.many("SELECT id,kind,created_at,status FROM privacy_requests WHERE username=$1 ORDER BY id DESC",[me.username])});
