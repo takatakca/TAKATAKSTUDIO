@@ -425,6 +425,43 @@ async function main() {
     const result = await api("POST","/api/privacy/requests",{kind:form.get("kind"),detail:form.get("detail")});
     status.textContent = result.ok ? "Request #"+result.data.id : "Error";
   };
+  if (state.me?.supervisor) {
+    const admin = document.createElement("section");
+    const heading = document.createElement("h2");
+    heading.textContent = "Demandes de confidentialité / Privacy requests / Solicitudes de privacidad";
+    const list = document.createElement("div");
+    const load = document.createElement("button");
+    load.textContent = "Actualiser / Refresh / Actualizar";
+    admin.append(heading, load, list);
+    panel.append(admin);
+    load.onclick = async () => {
+      const result = await api("GET", "/api/admin/privacy/requests");
+      list.replaceChildren();
+      if (!result.ok) { list.textContent = "Error"; return; }
+      for (const request of result.data.requests) {
+        const form = document.createElement("form");
+        const label = document.createElement("p");
+        label.textContent = "#" + request.id + " — " + request.username + " — " + request.kind + " — " + request.detail;
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", "Statut / Status / Estado");
+        for (const value of ["pending","in_review","resolved","rejected"]) select.add(new Option(value,value));
+        select.value = request.status;
+        const note = document.createElement("textarea");
+        note.setAttribute("aria-label", "Justification / Reason / Motivo");
+        note.required = true; note.maxLength = 2000; note.value = request.review_note || "";
+        const submit = document.createElement("button");
+        submit.textContent = "Enregistrer / Save / Guardar";
+        const feedback = document.createElement("p"); feedback.setAttribute("role","status");
+        form.append(label,select,note,submit,feedback);
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const saved = await api("POST","/api/admin/privacy/requests/"+encodeURIComponent(request.id),{status:select.value,note:note.value});
+          feedback.textContent = saved.ok ? "OK" : "Error";
+        };
+        list.append(form);
+      }
+    };
+  }
   const consent = await api("GET","/api/consent");
   camera.checked = consent.data.camera === true;
   screen.checked = consent.data.screen === true;
