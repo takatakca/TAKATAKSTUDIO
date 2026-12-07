@@ -179,3 +179,21 @@ test("shared wall layout: everyone reads it, only the administrator shares it", 
     t.close();
   }
 });
+
+test("concurrent camera uploads and consent withdrawal stop subsequent writes", async () => {
+  const t = await start();
+  try {
+    const headers = await login(t);
+    const consent = (value) => fetch(t.base + "/api/consent", {method:"POST",headers,body:JSON.stringify({camera:value,screen:value,version:"2026-12-07"})});
+    const upload = () => fetch(t.base + "/api/camera", {method:"POST",headers,body:Buffer.from("chunk")});
+    assert.equal((await consent(true)).status,200);
+    assert.equal((await upload()).status,200);
+    const [withdrawal,...uploads] = await Promise.all([consent(false),...Array.from({length:8},upload)]);
+    assert.equal(withdrawal.status,200);
+    for (const response of uploads) assert.ok([200,403].includes(response.status));
+    const before = await t.db.one("SELECT SUM(bytes)::integer AS bytes FROM camera");
+    const afterWithdrawal = await Promise.all(Array.from({length:8},upload));
+    for (const response of afterWithdrawal) assert.equal(response.status,403);
+    assert.deepEqual(await t.db.one("SELECT SUM(bytes)::integer AS bytes FROM camera"),before);
+  } finally { t.close(); }
+});
