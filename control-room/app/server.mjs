@@ -271,7 +271,17 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) return json(res,403,{ok:false,message:"Recording consent required."});
         result = await takeScreen(db, config, me, screen, now());
       }
-      else if (action[2] === "heartbeat") result = await heartbeatScreen(db, config, me, screen, now());
+      else if (action[2] === "heartbeat") {
+        if (!(await canUseScreen(db, config, me, screen, now()))) {
+          const lock = await db.one("SELECT session_hash FROM locks WHERE screen=$1", [screen]);
+          if (lock?.session_hash === me.idHash) {
+            await releaseScreen(db, config, me, screen, {reason:"consent_or_access_lost",now:now()});
+            closeTunnels(screen);
+          }
+          return json(res,403,{ok:false,message:"Screen access no longer authorized."});
+        }
+        result = await heartbeatScreen(db, config, me, screen, now());
+      }
       else if (action[2] === "release") {
         const body = await readJson(req);
         const force = body.force === true;
