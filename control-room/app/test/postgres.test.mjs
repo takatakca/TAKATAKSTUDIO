@@ -56,7 +56,7 @@ test("migrations: versioned, idempotent, safe when two app containers start toge
   const ctx = await setup();
   await Promise.all([migrate(ctx.db), migrate(ctx.db), migrate(ctx.db)]);
   const versions = await ctx.db.many("SELECT version FROM schema_migrations ORDER BY version");
-  assert.deepEqual(versions.map((v) => v.version), [SCHEMA_VERSION]);
+  assert.deepEqual(versions.map((v) => v.version), Array.from({ length: SCHEMA_VERSION }, (_, i) => i + 1));
   const columns = await ctx.db.many(
     "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sessions' ORDER BY ordinal_position",
   );
