@@ -221,7 +221,10 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (path === "/api/consent" && req.method === "POST") {
       const body = await readJson(req);
       if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-07") return json(res, 400, { ok: false });
-      await db.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
+      await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        await c.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
+      });
       if (!body.camera || !body.screen) {
         for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
           await releaseScreen(db, config, me, row.screen, {now: now()});
@@ -304,9 +307,12 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
       if (consent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent required."});
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
-      const currentConsent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
-      if (currentConsent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent withdrawn."});
-      const result = await appendCameraChunk(db, config.recordingsDir, me, chunk, now());
+      const result = await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        const currentConsent = await c.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+        if (currentConsent?.camera !== true) return {ok:false,status:403,message:"Camera consent withdrawn."};
+        return appendCameraChunk(c, config.recordingsDir, me, chunk, now());
+      });
       return json(res, result.ok ? 200 : result.status, result);
     }
 
