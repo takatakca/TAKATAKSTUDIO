@@ -15,6 +15,13 @@ function fakeScreen() {
   const seen = [];
   const server = http.createServer((req, res) => {
     seen.push({ url: req.url, headers: req.headers });
+    if (req.url === "/s01/slow-stream") {
+      res.writeHead(200, {"content-type":"text/plain"});
+      res.write("started");
+      const timer = setInterval(()=>res.write("chunk"),50);
+      res.once("close",()=>clearInterval(timer));
+      return;
+    }
     res.writeHead(200, { "content-type": "text/plain", "www-authenticate": 'Basic realm="x"' });
     res.end(`screen ok ${req.url}`);
   });
@@ -224,4 +231,32 @@ test("withdrawal closes an active websocket and prevents concurrent screen acqui
     assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
     assert.equal((await post("/api/screens/2/take",{})).status,403);
   } finally { socket?.destroy(); t.close(); }
+});
+
+test("consent withdrawal terminates an active HTTP stream", async () => {
+  const t = await start();
+  let request;
+  try {
+    const headers = await login(t);
+    const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+    assert.equal((await fetch(t.base+"/api/camera",{method:"POST",headers,body:"chunk"})).status,200);
+    assert.equal((await post("/api/screens/1/take",{})).status,200);
+    let response;
+    await new Promise((resolve,reject)=>{
+      request=http.get(t.base+"/s01/slow-stream",{headers},res=>{
+        response=res;
+        assert.equal(res.statusCode,200);
+        res.once("data",resolve);
+        res.on("error",()=>{});
+      });
+      request.on("error",reject);
+      setTimeout(()=>reject(new Error("stream start timeout")),3000).unref();
+    });
+    const closed=new Promise(resolve=>response.once("close",resolve));
+    assert.equal((await post("/api/consent",{camera:false,screen:false,version:"2026-12-07"})).status,200);
+    await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error("HTTP stream remained open")),3000).unref())]);
+    assert.equal(response.complete,false);
+    assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
+  } finally { request?.destroy(); t.close(); }
 });
