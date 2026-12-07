@@ -214,6 +214,31 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
 
     if (!me) return json(res, 401, { ok: false, message: "Log in first." });
 
+    if (path === "/api/consent" && req.method === "GET") {
+      const row = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash = $1 AND policy_version = '2026-12-07'", [me.idHash]);
+      return json(res, 200, { ok: true, camera: row?.camera === true, screen: row?.screen === true });
+    }
+    if (path === "/api/consent" && req.method === "POST") {
+      const body = await readJson(req);
+      if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-07") return json(res, 400, { ok: false });
+      await db.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
+      if (!body.camera || !body.screen) {
+        for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
+          await releaseScreen(db, config, me, row.screen, {now: now()});
+          closeTunnels(row.screen);
+        }
+      }
+      return json(res, 200, {ok:true});
+    }
+    if (path === "/api/privacy/requests" && req.method === "POST") {
+      const body = await readJson(req);
+      if (!["access","correction","deletion","withdrawal"].includes(body.kind) || typeof body.detail !== "string" || body.detail.length > 2000) return json(res,400,{ok:false});
+      const row = await db.one("INSERT INTO privacy_requests (username,kind,detail,created_at) VALUES ($1,$2,$3,$4) RETURNING id", [me.username,body.kind,body.detail,now()]);
+      return json(res,201,{ok:true,id:row.id});
+    }
+    if (path === "/api/privacy/requests" && req.method === "GET") {
+      return json(res,200,{ok:true,requests:await db.many("SELECT id,kind,created_at,status FROM privacy_requests WHERE username=$1 ORDER BY id DESC",[me.username])});
+    }
     if (req.method === "POST" && path === "/api/logout") {
       for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) closeTunnels(row.screen);
       await endSession(db, jar.cr_session, now());
@@ -229,7 +254,11 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const screen = Number(action[1]);
       if (screen < 1 || screen > config.screenCount) return json(res, 404, { ok: false, message: "Unknown screen." });
       let result;
-      if (action[2] === "take") result = await takeScreen(db, config, me, screen, now());
+      if (action[2] === "take") {
+        const consent = await db.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+        if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) return json(res,403,{ok:false,message:"Recording consent required."});
+        result = await takeScreen(db, config, me, screen, now());
+      }
       else if (action[2] === "heartbeat") result = await heartbeatScreen(db, config, me, screen, now());
       else if (action[2] === "release") {
         const body = await readJson(req);
@@ -250,6 +279,8 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     }
 
     if (req.method === "POST" && path === "/api/camera") {
+      const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
+      if (consent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent required."});
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
       const result = await appendCameraChunk(db, config.recordingsDir, me, chunk, now());
       return json(res, result.ok ? 200 : result.status, result);
