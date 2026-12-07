@@ -102,6 +102,8 @@ jobs:
             return 1
           }
           first=$(wait_boot)
+          docker build -t takatak-control:ci control-room/app
+          docker run --rm -v recording-boot-ci:/recordings --entrypoint node takatak-control:ci -e 'const fs=require("node:fs"); const p="/recordings/control/"; if(process.getuid()!==1000)throw Error("unexpected UID"); if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p+"screen-1.boot","utf8")))throw Error("boot unreadable"); fs.writeFileSync(p+"permission-probe","ok",{flag:"wx",mode:0o600}); fs.unlinkSync(p+"permission-probe");'
           docker exec recording-boot-ci touch /recordings/control/screen-1.lease.json
           docker restart recording-boot-ci
           second=$(wait_boot "$first")
