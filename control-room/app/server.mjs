@@ -229,8 +229,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (path === "/api/consent" && req.method === "POST") {
       const body = await readJson(req);
       if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-07") return json(res, 400, { ok: false });
-      await db.tx(async (c) => {
+      const changed = await db.tx(async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await c.one("SELECT id_hash FROM sessions WHERE id_hash=$1 AND expires_at>$2",[me.idHash,now()]))) return false;
         await c.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
         if (!body.camera || !body.screen) {
           const scoped = {...c, tx: (fn) => fn(c)};
@@ -239,7 +240,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
             closeTunnels(row.screen);
           }
         }
+        return true;
       });
+      if (!changed) return json(res,401,{ok:false});
       return json(res, 200, {ok:true});
     }
     if (path === "/api/privacy/requests" && req.method === "POST") {
@@ -264,8 +267,16 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       return json(res,200,{ok:true,requests:await db.many("SELECT id,kind,created_at,status FROM privacy_requests WHERE username=$1 ORDER BY id DESC",[me.username])});
     }
     if (req.method === "POST" && path === "/api/logout") {
-      for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) closeTunnels(row.screen);
-      await endSession(db, jar.cr_session, now());
+      await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        const scoped = {...c, tx: (fn) => fn(c)};
+        await c.query("UPDATE recording_consent SET camera=false,screen=false,updated_at=$2 WHERE session_hash=$1",[me.idHash,now()]);
+        for (const row of await c.many("SELECT screen FROM locks WHERE session_hash=$1",[me.idHash])) {
+          await releaseScreen(scoped,config,me,row.screen,{now:now()});
+          closeTunnels(row.screen);
+        }
+        await endSession(scoped,jar.cr_session,now());
+      });
       return send(res, 200, JSON.stringify({ ok: true }), { "content-type": "application/json; charset=utf-8", "set-cookie": `cr_session=; ${cookieOptions(0)}` });
     }
     if (req.method === "GET" && path === "/api/me") {
