@@ -302,7 +302,12 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
           if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) {
             return {ok:false,status:403,message:"Recording consent required."};
           }
-          if (action[2] === "take") return takeScreen(scoped, config, me, screen, now());
+          if (action[2] === "take") {
+            const previous = await c.one("SELECT session_hash,heartbeat_at FROM locks WHERE screen=$1",[screen]);
+            const result = await takeScreen(scoped, config, me, screen, now());
+            if (result.ok && (previous?.session_hash !== me.idHash || !previous?.heartbeat_at || now()-previous.heartbeat_at > config.lockTimeoutSeconds*1000)) closeTunnels(screen);
+            return result;
+          }
           if (!(await canUseScreen(scoped, config, me, screen, now()))) {
             const lock = await c.one("SELECT session_hash FROM locks WHERE screen=$1", [screen]);
             if (lock?.session_hash === me.idHash) {
@@ -311,7 +316,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
             }
             return {ok:false,status:403,message:"Screen access no longer authorized."};
           }
-          return heartbeatScreen(scoped, config, me, screen, now());
+          const result = await heartbeatScreen(scoped, config, me, screen, now());
+          if (!result.ok) closeTunnels(screen);
+          return result;
         });
       }
       else if (action[2] === "release") {
@@ -333,11 +340,6 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
           if (result.ok && body.locked===true) closeTunnels(screen);
           return result;
         });
-      }
-      if (!(await canUseScreen(db, config, me, screen, now()))) {
-        // Whoever no longer holds the screen loses its open streams.
-        const lock = await db.one("SELECT session_hash FROM locks WHERE screen = $1", [screen]);
-        if (!lock?.session_hash) closeTunnels(screen);
       }
       return json(res, result.ok ? 200 : result.status, result);
     }
