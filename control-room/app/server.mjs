@@ -151,8 +151,16 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (screenMatch) {
       const screen = Number(screenMatch[1]);
       if (!screenMatch[2]) return send(res, 301, "", { location: `/s${screenMatch[1]}/${url.search}` });
-      if (!me || !(await canUseScreen(db, config, me, screen, now()))) return send(res, 403, "Take this screen in the Control Room first.");
-      return proxyHttp(req, res, config, screen);
+      if (!me) return send(res, 403, "Take this screen in the Control Room first.");
+      return db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await canUseScreen(c, config, me, screen, now()))) return send(res, 403, "Take this screen in the Control Room first.");
+        if (res.destroyed) return;
+        const close = proxyHttp(req, res, config, screen);
+        if (!tunnels.has(screen)) tunnels.set(screen, new Set());
+        tunnels.get(screen).add(close);
+        res.once("close", () => tunnels.get(screen)?.delete(close));
+      });
     }
 
     if (req.method === "GET") {
