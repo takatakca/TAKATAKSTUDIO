@@ -197,3 +197,31 @@ test("concurrent camera uploads and consent withdrawal stop subsequent writes", 
     assert.deepEqual(await t.db.one("SELECT SUM(bytes)::integer AS bytes FROM camera"),before);
   } finally { t.close(); }
 });
+
+test("withdrawal closes an active websocket and prevents concurrent screen acquisition", async () => {
+  const t = await start();
+  let socket;
+  try {
+    const headers = await login(t);
+    const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+    assert.equal((await fetch(t.base+"/api/camera",{method:"POST",headers,body:"chunk"})).status,200);
+    assert.equal((await post("/api/screens/1/take",{})).status,200);
+    socket = net.connect(t.port,"127.0.0.1");
+    const closed = new Promise(resolve => socket.once("close",resolve));
+    await new Promise((resolve,reject) => {
+      socket.once("error",reject);
+      socket.once("connect",()=>socket.write(`GET /s01/websocket HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nCookie: ${headers.cookie}\r\n\r\n`));
+      let data="";
+      socket.on("data",chunk=>{data+=chunk.toString();if(data.includes("101 Switching Protocols"))resolve();});
+      setTimeout(()=>reject(new Error("upgrade timeout")),3000).unref();
+    });
+    const [withdrawal,...actions] = await Promise.all([post("/api/consent",{camera:false,screen:false,version:"2026-12-07"}),post("/api/screens/1/heartbeat",{}),post("/api/screens/2/take",{})]);
+    assert.equal(withdrawal.status,200);
+    for(const response of actions) assert.ok([200,403].includes(response.status));
+    await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error("tunnel remained open")),3000).unref())]);
+    assert.equal((await t.db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).length,0);
+    assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
+    assert.equal((await post("/api/screens/2/take",{})).status,403);
+  } finally { socket?.destroy(); t.close(); }
+});
