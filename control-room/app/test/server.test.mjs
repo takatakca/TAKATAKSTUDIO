@@ -278,3 +278,23 @@ test("logout racing consent and capture cannot restore a terminated session", as
     for(const path of ["/api/consent","/api/camera","/api/screens/1/take"]) assert.equal((await post(path,grant)).status,401);
   } finally { t.close(); }
 });
+
+test("administrator lock racing two sessions leaves no authorized screen holder", async () => {
+  const t = await start();
+  try {
+    const first = await login(t);
+    const admin = await login(t,"takatak");
+    const post = (headers,path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+    for(const headers of [first,admin]) {
+      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+      assert.equal((await post(headers,"/api/camera","chunk")).status,200);
+    }
+    assert.equal((await post(first,"/api/screens/1/take",{})).status,200);
+    const [locked] = await Promise.all([post(admin,"/api/screens/1/admin-lock",{locked:true}),post(first,"/api/screens/1/heartbeat",{}),post(admin,"/api/screens/1/take",{})]);
+    assert.equal(locked.status,200);
+    const row=await t.db.one("SELECT session_hash,admin_locked FROM locks WHERE screen=1");
+    assert.equal(row.session_hash,null);
+    assert.equal(row.admin_locked,1);
+    for(const headers of [first,admin]) assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
+  } finally { t.close(); }
+});
