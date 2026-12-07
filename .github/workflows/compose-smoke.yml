@@ -86,3 +86,25 @@ jobs:
         run: docker build -t takatak-screen:ci control-room/screen
       - name: Image contents check
         run: docker run --rm --entrypoint sh takatak-screen:ci -c 'node --version && git --version && gh --version | head -1 && (command -v code || true) && (command -v cursor || true) && ffmpeg -version | head -1'
+
+      - name: Screen container restart rotates boot identity without recording
+        run: |
+          set -eu
+          docker volume create recording-boot-ci
+          trap 'docker rm -f recording-boot-ci >/dev/null 2>&1 || true; docker volume rm recording-boot-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name recording-boot-ci -e SCREEN_ID=1 -v recording-boot-ci:/recordings takatak-screen:ci
+          wait_boot() {
+            for i in $(seq 1 90); do
+              value=$(docker exec recording-boot-ci cat /recordings/control/screen-1.boot 2>/dev/null || true)
+              if echo "$value" | grep -Eq '^[a-f0-9]{64}$' && [ "$value" != "${1:-}" ]; then echo "$value"; return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          first=$(wait_boot)
+          docker exec recording-boot-ci touch /recordings/control/screen-1.lease.json
+          docker restart recording-boot-ci
+          second=$(wait_boot "$first")
+          test "$first" != "$second"
+          docker exec recording-boot-ci test ! -e /recordings/control/screen-1.lease.json
+          docker exec recording-boot-ci sh -c '! pgrep -x ffmpeg'
