@@ -8,7 +8,7 @@
 
 import { createPool } from "./pg.mjs";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const MIGRATIONS = [
   // 1 — initial schema (same tables and columns as the former SQLite store).
@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS privacy_requests (
   created_at BIGINT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending'
 );
+ `,
+  `
+ALTER TABLE privacy_requests DROP CONSTRAINT IF EXISTS privacy_requests_kind_check;
+ALTER TABLE privacy_requests ADD CONSTRAINT privacy_requests_kind_check CHECK (kind IN ('access','correction','deletion','withdrawal','objection','portability'));
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS review_note TEXT;
 `,
 ];
 
