@@ -1,0 +1,88 @@
+name: Compose smoke (production stack)
+# Builds and starts the real Coolify compose file on a GitHub runner:
+# PostgreSQL (pinned), nightly-backup service and the Control Room app.
+# Proves the image builds, the app migrates and answers /healthz, data
+# survives a restart, and a backup restores. No SMS, no external send:
+# Twilio values are placeholders and no login is attempted.
+# Signed: Taktak — 2026-12-06
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: control-room
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL pin matches the registry
+        run: |
+          ref=$(grep -m1 -o 'postgres:16[^ ]*' docker-compose.yml)
+          echo "compose uses: $ref"
+          case "$ref" in *@sha256:*) ;; *) echo "postgres image is not pinned by digest"; exit 1;; esac
+          live=$(docker buildx imagetools inspect "${ref%@*}" | awk '/^Digest:/{print $2}')
+          echo "registry digest for ${ref%@*}: $live"
+          [ "$live" = "${ref#*@}" ] || echo "::warning::the tag now points to $live (pinned image still used as pinned)"
+      - name: Throwaway environment
+        run: |
+          {
+            echo "PUBLIC_ORIGIN=http://127.0.0.1:8080"
+            echo "SCREEN_PASSWORD=$(openssl rand -hex 16)"
+            echo "CONTROL_DB_PASSWORD=$(openssl rand -hex 16)"
+            echo "TWILIO_ACCOUNT_SID=ACplaceholder"
+            echo "TWILIO_AUTH_TOKEN=placeholder"
+            echo "TWILIO_VERIFY_SERVICE_SID=VAplaceholder"
+          } > .env
+          docker compose config -q
+      - name: Build and start database, backup and app (screens built in their own job)
+        run: |
+          docker compose build control-room
+          docker compose up -d control-db control-db-backup
+          docker compose up -d --no-deps control-room
+      - name: Health check through the app (needs PostgreSQL)
+        run: |
+          for i in $(seq 1 30); do
+            if docker compose exec -T control-room node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"; then echo healthy; exit 0; fi
+            sleep 2
+          done
+          docker compose logs control-room; exit 1
+      - name: Admin commands, persistence across restart
+        run: |
+          docker compose exec -T control-room node bin/admin.mjs prepare abdullah ci@example.test +15145550199 | sed 's/token=.*/token=<hidden>/'
+          docker compose restart control-room
+          sleep 5
+          out=$(docker compose exec -T control-room node bin/admin.mjs status)
+          echo "$out"
+          echo "$out" | grep -q "abdullah  waiting for password"
+          echo "$out" | grep -c "^screen " | grep -qx 6
+      - name: Backup written and restorable
+        run: |
+          # The first dump runs at boot, before the app has migrated; restart the
+          # real backup service now that data exists and wait for its 2nd dump.
+          docker compose restart control-db-backup
+          for i in $(seq 1 30); do [ "$(docker compose logs control-db-backup | grep -c 'backup ok')" -ge 2 ] && break; sleep 2; done
+          docker compose logs control-db-backup
+          [ "$(docker compose logs control-db-backup | grep -c 'backup ok')" -ge 2 ]
+          f=$(docker compose exec -T control-db-backup sh -c 'ls -1 /backups/control_room-*.sql.gz | tail -1')
+          docker compose exec -T control-db psql -U control -d control_room -qc "CREATE DATABASE restore_check"
+          docker compose exec -T control-db-backup sh -c "gunzip -c $f | psql -q -d restore_check" >/dev/null
+          docker compose exec -T control-db psql -U control -d restore_check -tAc "SELECT username FROM users" | grep -qx abdullah
+          echo "restore ok"
+      - name: Pinned image actually used
+        run: |
+          docker compose images control-db
+          docker image inspect --format '{{join .RepoDigests " "}}' $(docker compose images -q control-db)
+      - if: always()
+        run: docker compose down -v
+
+  screen-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for the desktop image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Build the screen (KDE desktop) image
+        run: docker build -t takatak-screen:ci control-room/screen
+      - name: Image contents check
+        run: docker run --rm --entrypoint sh takatak-screen:ci -c 'node --version && git --version && gh --version | head -1 && (command -v code || true) && (command -v cursor || true) && ffmpeg -version | head -1'
