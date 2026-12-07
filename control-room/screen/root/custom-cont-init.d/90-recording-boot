@@ -8,6 +8,9 @@ esac
 umask 077
 dir=/recordings/control
 mkdir -p "$dir"
+# Control Room runs as node (1000:1000); screen init runs as root.
+chown 1000:1000 "$dir"
+chmod 0700 "$dir"
 target="$dir/screen-${SCREEN_ID}.boot"
 tmp="$(mktemp "$dir/.boot-${SCREEN_ID}.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
