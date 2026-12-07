@@ -326,3 +326,24 @@ test("expired owner HTTP stream closes before another session takes screen", asy
     assert.equal((await fetch(t.base+"/s01/",{headers:second})).status,200);
   } finally {request?.destroy();t.close();}
 });
+
+test("consent withdrawal and logout remove active recording leases in PostgreSQL-backed API",async()=>{
+ const {publishLease,readLease}=await import("../lib/lease-store.mjs");
+ const t=await start();
+ try{
+  const headers=await login(t);
+  const post=(path,body)=>fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
+  const grant={camera:true,screen:true,version:"2026-12-07"};
+  for(const action of ["/api/consent","/api/logout"]){
+   assert.equal((await post("/api/consent",grant)).status,200);
+   assert.equal((await post("/api/camera","chunk")).status,200);
+   assert.equal((await post("/api/screens/1/take",{})).status,200);
+   const now=Date.now(),bootNonce="a".repeat(64),generation="b".repeat(64);
+   assert.ok(publishLease(t.config.recordingsDir,{screen:1,bootNonce,generation,now,authorized:true}));
+   const read=()=>readLease(t.config.recordingsDir,{screen:1,bootNonce,now});
+   assert.ok(read());
+   assert.equal((await post(action,action==="/api/consent"?{...grant,camera:false,screen:false}:{})).status,200);
+   assert.equal(read(),null);
+  }
+ }finally{t.close();}
+});
