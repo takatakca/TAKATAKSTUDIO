@@ -11,9 +11,10 @@ export function newBootIdentity(dir,screen){
  try{writeFileSync(temp,value,{flag:"wx",mode:0o600});renameSync(temp,target);}finally{rmSync(temp,{force:true});}
  return value;
 }
-export async function refreshRecordingLease(db,config,screen,now=Date.now()){
- return db.tx(async c=>{
+export async function refreshRecordingLease(db,config,screen,clock){
+ try{return await db.tx(async c=>{
   await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+  const now=typeof clock==="function"?clock():clock??Date.now();
   const row=await c.one("SELECT l.session_hash,l.acquired_at,l.heartbeat_at,l.admin_locked,s.expires_at,r.camera,r.screen AS consent_screen FROM locks l JOIN sessions s ON s.id_hash=l.session_hash JOIN recording_consent r ON r.session_hash=l.session_hash AND r.policy_version='2026-12-07' WHERE l.screen=$1",[screen]);
   let bootNonce;
   try{bootNonce=readFileSync(bootPath(config.recordingsDir,screen),"utf8");}catch{}
@@ -21,6 +22,6 @@ export async function refreshRecordingLease(db,config,screen,now=Date.now()){
   if(!authorized||!bootNonce){revokeLease(config.recordingsDir,screen);return null;}
   const generation=createHash("sha256").update(JSON.stringify([row.session_hash,row.acquired_at,bootNonce])).digest("hex");
   return publishLease(config.recordingsDir,{screen,bootNonce,generation,now,authorized:true});
- });
+ });}catch(error){revokeLease(config.recordingsDir,screen);throw error;}
 }
 // Deliberately no scheduler or recorder activation.
