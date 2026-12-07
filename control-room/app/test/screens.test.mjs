@@ -98,3 +98,22 @@ test("webcam chunks append to one file per session; recording paths cannot escap
     assert.equal(safeRecordingPath(ctx.config.recordingsDir, bad), null, bad);
   }
 });
+
+test("PostgreSQL screen release, camera loss, expiry, admin lock and handover revoke leases", async () => {
+  const {publishLease,readLease}=await import("../lib/lease-store.mjs");
+  const {db,config}=await room();
+  const t=1000000, bootNonce="a".repeat(64),generation="b".repeat(64);
+  const seed=(screen,now)=>assert.ok(publishLease(config.recordingsDir,{screen,bootNonce,generation,now,authorized:true}));
+  const absent=(screen,now)=>assert.equal(readLease(config.recordingsDir,{screen,bootNonce,now}),null);
+  const cfg={...config,cameraRequired:false};
+  for(const screen of [1,2,3,4]) assert.ok((await takeScreen(db,cfg,sheroz,screen,t)).ok);
+  seed(1,t); await releaseScreen(db,cfg,sheroz,1,{now:t}); absent(1,t);
+  seed(2,t); await setAdminLock(db,cfg,takatak,2,true,t); absent(2,t);
+  const later=t+cfg.lockTimeoutSeconds*1000+1;
+  seed(3,later); assert.ok((await takeScreen(db,cfg,abdullah,3,later)).ok); absent(3,later);
+  seed(4,later); await sweepStaleLocks(db,cfg,later); absent(4,later);
+  assert.ok((await takeScreen(db,cfg,sheroz,5,later)).ok);
+  seed(5,later);
+  assert.equal((await heartbeatScreen(db,{...cfg,cameraRequired:true},sheroz,5,later)).status,412);
+  absent(5,later);
+});
