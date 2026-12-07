@@ -224,13 +224,14 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       await db.tx(async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
         await c.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
-      });
-      if (!body.camera || !body.screen) {
-        for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
-          await releaseScreen(db, config, me, row.screen, {now: now()});
-          closeTunnels(row.screen);
+        if (!body.camera || !body.screen) {
+          const scoped = {...c, tx: (fn) => fn(c)};
+          for (const row of await c.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
+            await releaseScreen(scoped, config, me, row.screen, {now: now()});
+            closeTunnels(row.screen);
+          }
         }
-      }
+      });
       return json(res, 200, {ok:true});
     }
     if (path === "/api/privacy/requests" && req.method === "POST") {
@@ -269,21 +270,26 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const screen = Number(action[1]);
       if (screen < 1 || screen > config.screenCount) return json(res, 404, { ok: false, message: "Unknown screen." });
       let result;
-      if (action[2] === "take") {
-        const consent = await db.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
-        if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) return json(res,403,{ok:false,message:"Recording consent required."});
-        result = await takeScreen(db, config, me, screen, now());
-      }
-      else if (action[2] === "heartbeat") {
-        if (!(await canUseScreen(db, config, me, screen, now()))) {
-          const lock = await db.one("SELECT session_hash FROM locks WHERE screen=$1", [screen]);
-          if (lock?.session_hash === me.idHash) {
-            await releaseScreen(db, config, me, screen, {reason:"consent_or_access_lost",now:now()});
-            closeTunnels(screen);
+      if (action[2] === "take" || action[2] === "heartbeat") {
+        result = await db.tx(async (c) => {
+          await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+          // Screen helpers reuse this transaction rather than borrowing another connection.
+          const scoped = {...c, tx: (fn) => fn(c)};
+          const consent = await c.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+          if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) {
+            return {ok:false,status:403,message:"Recording consent required."};
           }
-          return json(res,403,{ok:false,message:"Screen access no longer authorized."});
-        }
-        result = await heartbeatScreen(db, config, me, screen, now());
+          if (action[2] === "take") return takeScreen(scoped, config, me, screen, now());
+          if (!(await canUseScreen(scoped, config, me, screen, now()))) {
+            const lock = await c.one("SELECT session_hash FROM locks WHERE screen=$1", [screen]);
+            if (lock?.session_hash === me.idHash) {
+              await releaseScreen(scoped, config, me, screen, {reason:"consent_or_access_lost",now:now()});
+              closeTunnels(screen);
+            }
+            return {ok:false,status:403,message:"Screen access no longer authorized."};
+          }
+          return heartbeatScreen(scoped, config, me, screen, now());
+        });
       }
       else if (action[2] === "release") {
         const body = await readJson(req);
@@ -376,19 +382,22 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const match = /^\/s(\d{2})\//.exec(new URL(req.url, "http://local").pathname);
       const me = await getSession(db, cookies(req).cr_session, now());
       const screen = match ? Number(match[1]) : 0;
-      if (!match || !me || !(await canUseScreen(db, config, me, screen, now()))) {
+      if (!match || !me) {
         socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return;
       }
-      const close = proxyUpgrade(req, socket, head, config, screen);
-      if (!tunnels.has(screen)) tunnels.set(screen, new Set());
-      tunnels.get(screen).add(close);
-      socket.on("close", () => tunnels.get(screen)?.delete(close));
-      // A withdrawal may have raced the initial asynchronous authorization.
-      if (!(await canUseScreen(db, config, me, screen, now()))) {
-        close();
-        tunnels.get(screen)?.delete(close);
-      }
+      await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await canUseScreen(c, config, me, screen, now()))) {
+          socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+          return;
+        }
+        if (socket.destroyed) return;
+        const close = proxyUpgrade(req, socket, head, config, screen);
+        if (!tunnels.has(screen)) tunnels.set(screen, new Set());
+        tunnels.get(screen).add(close);
+        socket.on("close", () => tunnels.get(screen)?.delete(close));
+      });
     } catch (error) {
       console.error("[control-room]", error.message);
       socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
