@@ -9,6 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { logEvent, tx } from "./db.mjs";
+import { revokeLease } from "./lease-store.mjs";
 
 export function markerPath(recordingsDir, screen) {
   return join(recordingsDir, "control", `screen-${screen}.active`);
@@ -20,6 +21,7 @@ function writeMarker(recordingsDir, screen, username) {
 }
 
 function removeMarker(recordingsDir, screen) {
+  revokeLease(recordingsDir, screen);
   rmSync(markerPath(recordingsDir, screen), { force: true });
 }
 
@@ -72,6 +74,7 @@ export async function takeScreen(db, config, me, screen, now = Date.now()) {
       screen,
     ]);
     if (!renewing) {
+      revokeLease(config.recordingsDir, screen);
       writeMarker(config.recordingsDir, screen, me.username);
       await logEvent(c, { username: me.username, screen, type: "screen.taken", now });
     }
