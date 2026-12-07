@@ -304,6 +304,8 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
       if (consent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent required."});
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
+      const currentConsent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+      if (currentConsent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent withdrawn."});
       const result = await appendCameraChunk(db, config.recordingsDir, me, chunk, now());
       return json(res, result.ok ? 200 : result.status, result);
     }
@@ -376,6 +378,11 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       if (!tunnels.has(screen)) tunnels.set(screen, new Set());
       tunnels.get(screen).add(close);
       socket.on("close", () => tunnels.get(screen)?.delete(close));
+      // A withdrawal may have raced the initial asynchronous authorization.
+      if (!(await canUseScreen(db, config, me, screen, now()))) {
+        close();
+        tunnels.get(screen)?.delete(close);
+      }
     } catch (error) {
       console.error("[control-room]", error.message);
       socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
