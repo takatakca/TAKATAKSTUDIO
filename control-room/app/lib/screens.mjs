@@ -149,6 +149,8 @@ export async function sweepStaleLocks(db, config, now = Date.now()) {
 
 /** The screen a session may reach through the proxy, or null. */
 export async function canUseScreen(db, config, me, screen, now = Date.now()) {
+  const consent = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
+  if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) return false;
   const lock = await db.one("SELECT * FROM locks WHERE screen = $1", [screen]);
   return Boolean(lock && !lock.admin_locked && lock.session_hash === me.idHash && isFresh(lock, config.lockTimeoutSeconds, now));
 }
