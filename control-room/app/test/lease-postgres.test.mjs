@@ -31,3 +31,23 @@ test("PostgreSQL lease requires live session, consent, camera and unlocked scree
  await db.query("DELETE FROM sessions WHERE id_hash=$1",[id]);
  assert.equal(await refresh(),null);assert.equal(read(),null);
 });
+
+test("real PostgreSQL backend termination during lease refresh revokes the lease",async()=>{
+ const {db,config}=await setup();
+ const now=2000000,id="b".repeat(64),screen=1;
+ await ensureScreens(db,config.screenCount);
+ const bootNonce=newBootIdentity(config.recordingsDir,screen);
+ const cfg={...config,cameraRequired:false};
+ await db.query("INSERT INTO sessions(id_hash,username,created_at,expires_at) VALUES ($1,'sheroz',$2,$3)",[id,now-1000,now+60000]);
+ await db.query("UPDATE locks SET username='sheroz',session_hash=$1,acquired_at=$2,heartbeat_at=$2 WHERE screen=1",[id,now]);
+ await db.query("INSERT INTO recording_consent(session_hash,username,policy_version,camera,screen,updated_at) VALUES ($1,'sheroz','2026-12-07',true,true,$2)",[id,now]);
+ assert.ok(await refreshRecordingLease(db,cfg,screen,now));
+ const interrupted={tx:fn=>db.tx(async c=>{
+  const {pid}=await c.one("SELECT pg_backend_pid() AS pid");
+  await db.query("SELECT pg_terminate_backend($1)",[pid]);
+  return fn(c);
+ })};
+ await assert.rejects(refreshRecordingLease(interrupted,cfg,screen,now+1));
+ assert.equal(readLease(config.recordingsDir,{screen,bootNonce,now:now+1}),null);
+ assert.ok(await refreshRecordingLease(db,cfg,screen,now+2));
+});
