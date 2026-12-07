@@ -162,6 +162,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         return json(res, 200, { ok: true });
       }
       if (path === "/") return me ? page(res, "index.html") : send(res, 302, "", { location: "/login" });
+      if (path === "/privacy") return page(res, "privacy.html");
       if (path === "/login") return page(res, "login.html");
       if (path === "/setup") return page(res, "setup.html");
       if (path.startsWith("/assets/")) return asset(res, path.slice("/assets/".length));
