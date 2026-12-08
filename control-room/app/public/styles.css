@@ -141,3 +141,19 @@ body.room { padding-bottom:0; }
   #help-toggle { min-height:40px; padding:.45rem .7rem; }
   #help-panel { width:min(250px,calc(100vw - 16px)); }
 }
+
+#cookie-consent { position:fixed; z-index:60; left:0; right:0; bottom:0; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; padding:.85rem 1rem max(.85rem,env(safe-area-inset-bottom)); background:#111b45; border-top:1px solid var(--navy-3); box-shadow:0 -6px 24px #0008; }
+#cookie-consent p { margin:0; flex:1 1 320px; color:var(--muted); font-size:.88rem; }
+#cookie-consent a { color:var(--blue-2); }
+#cookie-consent strong { white-space:nowrap; }
+#cookie-consent div { display:flex; gap:.5rem; flex-wrap:wrap; }
+#cookie-consent button { min-height:40px; }
+#help-widget { bottom:88px; }
+@media(max-width:700px) {
+ #cookie-consent { gap:.55rem; padding:.65rem max(8px,env(safe-area-inset-right)) max(.65rem,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); }
+ #cookie-consent strong { flex:1 1 100%; }
+ #cookie-consent p { flex:1 1 100%; }
+ #cookie-consent div { width:100%; }
+ #cookie-consent button { flex:1; font-size:.82rem; padding:.45rem; }
+ #help-widget { bottom:154px; }
+}
