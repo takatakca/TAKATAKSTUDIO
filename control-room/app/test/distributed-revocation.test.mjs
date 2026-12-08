@@ -36,3 +36,49 @@ test("distributed tunnel reconciliation fails closed when PostgreSQL is unavaila
  assert.equal(await reconcileDistributedTunnels({db:unavailable,config,tunnels:instanceB}),1);
  assert.equal(a,1);assert.equal(b,1);
 });
+
+import http from "node:http";
+import {prepareAccount,completeSetup} from "../lib/auth.mjs";
+import {createServer} from "../server.mjs";
+
+async function listen(server){await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));return server.address().port;}
+async function loginOn(base,codes){
+ const headers={"content-type":"application/json",origin:base};
+ const one=await fetch(base+"/api/login",{method:"POST",headers,body:JSON.stringify({username:"sheroz",password:"a-long-family-password"})});
+ assert.equal(one.status,200);
+ const pending=one.headers.get("set-cookie").split(";")[0];
+ const two=await fetch(base+"/api/verify",{method:"POST",headers:{...headers,cookie:pending},body:JSON.stringify({code:codes.at(-1)})});
+ assert.equal(two.status,200);
+ return two.headers.getSetCookie().find(v=>v.startsWith("cr_session=")).split(";")[0];
+}
+
+test("two independent Control Room instances close their own HTTP tunnels after shared PostgreSQL consent withdrawal",async()=>{
+ const screen=http.createServer((req,res)=>{
+  res.writeHead(200,{"content-type":"text/plain"});res.write("stream-start");
+  const timer=setInterval(()=>res.write("chunk"),40);res.once("close",()=>clearInterval(timer));
+ });
+ const screenPort=await listen(screen);
+ const ctx=await setup({CAMERA_REQUIRED:"false",SCREEN_URL_TEMPLATE:"http://127.0.0.1:"+screenPort});
+ const appA=await createServer({config:ctx.config,db:ctx.db,sms:ctx.sms});
+ const appB=await createServer({config:ctx.config,db:ctx.db,sms:ctx.sms});
+ const portA=await listen(appA),portB=await listen(appB),baseA="http://127.0.0.1:"+portA,baseB="http://127.0.0.1:"+portB;
+ try{
+  const token=await prepareAccount(ctx.db,{username:"sheroz",email:"sheroz@two-instance.test",phone:"+15145550100"});
+  await completeSetup(ctx.db,{token,password:"a-long-family-password"});
+  const cookie=await loginOn(baseA,ctx.codes);
+  const headers={cookie,origin:baseA,"content-type":"application/json"};
+  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers,body:JSON.stringify({camera:true,screen:true,version:"2026-12-07"})})).status,200);
+  assert.equal((await fetch(baseA+"/api/screens/1/take",{method:"POST",headers,body:"{}"})).status,200);
+  const streamA=await fetch(baseA+"/s01/active-a",{headers:{cookie}});
+  const streamB=await fetch(baseB+"/s01/active-b",{headers:{cookie}});
+  assert.equal(streamA.status,200);assert.equal(streamB.status,200);
+  const readerA=streamA.body.getReader(),readerB=streamB.body.getReader();
+  await readerA.read();await readerB.read();
+  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers,body:JSON.stringify({camera:true,screen:false,version:"2026-12-07"})})).status,200);
+  const closed=await Promise.race([readerB.read().then(()=>true,()=>true),new Promise(resolve=>setTimeout(()=>resolve(false),2500))]);
+  assert.equal(closed,true,"second instance must close its existing HTTP tunnel after observing PostgreSQL revocation");
+  await readerA.cancel().catch(()=>{});await readerB.cancel().catch(()=>{});
+ }finally{
+  await Promise.all([new Promise(resolve=>appA.close(resolve)),new Promise(resolve=>appB.close(resolve)),new Promise(resolve=>screen.close(resolve))]);
+ }
+});
