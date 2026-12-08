@@ -157,3 +157,12 @@ body.room { padding-bottom:0; }
  #cookie-consent button { flex:1; font-size:.82rem; padding:.45rem; }
  #help-widget { bottom:154px; }
 }
+
+.privacy-requests { max-width:850px; margin:1.5rem auto; padding:1.25rem; border:1px solid var(--navy-3); border-radius:12px; background:var(--navy-2); }
+.privacy-requests form { display:grid; gap:.8rem; margin:1rem 0; }
+.privacy-requests label { display:grid; gap:.35rem; color:var(--muted); }
+.privacy-requests textarea { min-height:100px; }
+.privacy-admin { width:min(900px,calc(100% - 2rem)); margin:2rem auto; }
+#privacy-admin-list { display:grid; gap:1rem; padding-left:1.2rem; }
+#privacy-admin-list li { display:grid; gap:.5rem; padding:1rem; border:1px solid var(--navy-3); border-radius:10px; }
+#privacy-admin-list textarea { min-height:70px; }
