@@ -454,10 +454,15 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   const timer = setInterval(() => sweep().catch((error) => console.error("[control-room] sweep:", error.message)), 15_000);
   timer.unref();
   // Each instance independently polls the shared PostgreSQL authority and closes its own tunnels.
-  const revocationTimer=setInterval(()=>reconcileDistributedTunnels({db,config,tunnels,now}).catch((error)=>{
-    console.error("[control-room] distributed revocation:",error.message);
-    for(const screen of [...tunnels.keys()])closeTunnels(screen);
-  }),500);
+  let revocationRunning=false;
+  const revocationTimer=setInterval(()=>{
+    if(revocationRunning)return;
+    revocationRunning=true;
+    reconcileDistributedTunnels({db,config,tunnels,now}).catch((error)=>{
+      console.error("[control-room] distributed revocation:",error.message);
+      for(const screen of [...tunnels.keys()])closeTunnels(screen);
+    }).finally(()=>{revocationRunning=false;});
+  },500);
   revocationTimer.unref();
   server.on("close", () => {clearInterval(timer);clearInterval(revocationTimer);});
   server.sweep = sweep;
