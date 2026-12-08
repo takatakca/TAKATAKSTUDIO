@@ -5,7 +5,8 @@ import {ensureScreens} from "../lib/screens.mjs";
 import {reconcileDistributedTunnels} from "../lib/distributed-revocation.mjs";
 
 test("two independent instance registries revoke their own active tunnels after PostgreSQL consent withdrawal",async()=>{
- const {db,config}=await setup();
+ const {db,config:baseConfig}=await setup({CAMERA_REQUIRED:"false"});
+ const config={...baseConfig,cameraRequired:false};
  const now=2_000_000_000_000,id="c".repeat(64),screen=1;
  await ensureScreens(db,config.screenCount);
  await db.query("INSERT INTO sessions(id_hash,username,created_at,expires_at) VALUES ($1,'sheroz',$2,$3)",[id,now-1000,now+60000]);
