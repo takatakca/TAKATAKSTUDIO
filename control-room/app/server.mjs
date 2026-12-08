@@ -25,6 +25,7 @@ import {
 } from "./lib/screens.mjs";
 import { createSms, maskPhone } from "./lib/sms.mjs";
 import { parseWall } from "./public/wall-layout.js";
+import { reconcileDistributedTunnels } from "./lib/distributed-revocation.mjs";
 
 const PUBLIC_DIR = fileURLToPath(new URL("./public/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
@@ -37,7 +38,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   const isSupervisor = (me) => config.supervisors.includes(me.username);
 
   const closeTunnels = (screen) => {
-    for (const close of tunnels.get(screen) ?? []) close();
+    for (const tunnel of tunnels.get(screen) ?? []) tunnel.close();
     tunnels.delete(screen);
   };
 
@@ -159,8 +160,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         if (res.destroyed) return;
         const close = proxyHttp(req, res, config, screen);
         if (!tunnels.has(screen)) tunnels.set(screen, new Set());
-        tunnels.get(screen).add(close);
-        res.once("close", () => tunnels.get(screen)?.delete(close));
+        const tunnel={sessionHash:me.idHash,close};
+        tunnels.get(screen).add(tunnel);
+        res.once("close", () => {const set=tunnels.get(screen);set?.delete(tunnel);if(set?.size===0)tunnels.delete(screen);});
       });
     }
 
@@ -432,8 +434,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         if (socket.destroyed) return;
         const close = proxyUpgrade(req, socket, head, config, screen);
         if (!tunnels.has(screen)) tunnels.set(screen, new Set());
-        tunnels.get(screen).add(close);
-        socket.on("close", () => tunnels.get(screen)?.delete(close));
+        const tunnel={sessionHash:me.idHash,close};
+        tunnels.get(screen).add(tunnel);
+        socket.on("close", () => {const set=tunnels.get(screen);set?.delete(tunnel);if(set?.size===0)tunnels.delete(screen);});
       });
     } catch (error) {
       console.error("[control-room]", error.message);
@@ -450,7 +453,13 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   });
   const timer = setInterval(() => sweep().catch((error) => console.error("[control-room] sweep:", error.message)), 15_000);
   timer.unref();
-  server.on("close", () => clearInterval(timer));
+  // Each instance independently polls the shared PostgreSQL authority and closes its own tunnels.
+  const revocationTimer=setInterval(()=>reconcileDistributedTunnels({db,config,tunnels,now}).catch((error)=>{
+    console.error("[control-room] distributed revocation:",error.message);
+    for(const screen of [...tunnels.keys()])closeTunnels(screen);
+  }),500);
+  revocationTimer.unref();
+  server.on("close", () => {clearInterval(timer);clearInterval(revocationTimer);});
   server.sweep = sweep;
   return server;
 }
