@@ -119,3 +119,12 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Le LIVE attend uniquement les gestes de Matt listés dans `09_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-08 — État réel (Taktak)
+
+- PR #3 et #4 sont fusionnées. Ne pas les rejouer.
+- La PR #6 (issue #5, Loi 25) appartient à STUDIO-ENGINE : brouillon, un test Node en échec. Ne pas la fusionner tant que son auteur ne l'a pas levée du brouillon et que la CI n'est pas verte.
+- Le LIVE attend deux choses : la conformité Loi 25 (issue #5) et les gestes de Matt (serveur Coolify, domaine, secrets, consentements écrits).
+- Le courriel « TERMINÉ — TAKATAKSTUDIO » ne part qu'après une vérification en direct sur le vrai domaine.
+
+— Taktak
