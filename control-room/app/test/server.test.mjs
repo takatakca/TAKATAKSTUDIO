@@ -347,3 +347,23 @@ test("consent withdrawal and logout remove active recording leases in PostgreSQL
   }
  }finally{t.close();}
 });
+
+test("privacy rights requests are authenticated, stored and administratively reviewable",async()=>{
+ const t=await start();
+ try{
+  assert.equal((await fetch(t.base+"/privacy-requests",{redirect:"manual"})).status,302);
+  const user=await login(t,"sheroz");
+  const request=await fetch(t.base+"/api/privacy/requests",{method:"POST",headers:user,body:JSON.stringify({kind:"access",detail:"Please provide my personal information."})});
+  assert.equal(request.status,201);
+  const created=await request.json();assert.ok(created.id);
+  const mine=await fetch(t.base+"/api/privacy/requests",{headers:user});
+  assert.equal(mine.status,200);assert.equal((await mine.json()).requests[0].status,"pending");
+  const admin=await login(t,"takatak");
+  const queue=await fetch(t.base+"/api/admin/privacy/requests",{headers:admin});
+  assert.equal(queue.status,200);assert.ok((await queue.json()).requests.some(x=>x.id===created.id));
+  const reviewed=await fetch(t.base+"/api/admin/privacy/requests/"+created.id,{method:"POST",headers:admin,body:JSON.stringify({status:"in_review",note:"Identity verified; reviewing request."})});
+  assert.equal(reviewed.status,200);
+  const updated=await fetch(t.base+"/api/admin/privacy/requests",{headers:admin});
+  assert.equal((await updated.json()).requests.find(x=>x.id===created.id).status,"in_review");
+ }finally{t.close();}
+});
