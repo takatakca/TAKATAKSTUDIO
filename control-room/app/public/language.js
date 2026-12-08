@@ -8,7 +8,7 @@
       "La caméra est arrêtée. Rechargez la page pour la rallumer : sans caméra, les écrans se libèrent.":"Camera stopped. Reload to turn it back on; screens are released without a camera.",
       "Autorisez la caméra pour travailler : chaque session est enregistrée (écran et caméra).":"Allow camera access to work: each session records the screen and camera.",
       "Confidentialité / Privacy":"Privacy","Retour / Back":"Back","Document provisoire — Draft, pending approval before activation.":"Draft policy — approval required before activation.",
-      "Enregistrements":"Recordings","Gardés 30 jours sur le serveur, puis envoyés dans Google Drive et effacés du serveur.":"Kept on the server for 30 days, then archived to Google Drive and removed from the server."
+      "Enregistrements":"Recordings","Gardés 30 jours sur le serveur, puis envoyés dans Google Drive et effacés du serveur.":"Kept on the server for 30 days, then archived to Google Drive and removed from the server.","Besoin d’aide ?":"Need help?","Comment pouvons-nous vous aider ?":"How can we help?","Consulter la politique de confidentialité":"View the privacy policy","Contactez votre administrateur pour obtenir de l’aide.":"Contact your administrator for help."
     },
     es: {
       "Salle de contrôle":"Sala de control","Accès réservé. Chaque session est enregistrée : écrans et caméra.":"Acceso reservado. Cada sesión se graba: pantallas y cámara.",
@@ -18,7 +18,7 @@
       "La caméra est arrêtée. Rechargez la page pour la rallumer : sans caméra, les écrans se libèrent.":"La cámara está detenida. Recarga la página para activarla; sin cámara, se liberan las pantallas.",
       "Autorisez la caméra pour travailler : chaque session est enregistrée (écran et caméra).":"Permite el acceso a la cámara para trabajar: se graban la pantalla y la cámara.",
       "Confidentialité / Privacy":"Privacidad","Retour / Back":"Volver","Document provisoire — Draft, pending approval before activation.":"Política provisional — requiere aprobación antes de activarse.",
-      "Enregistrements":"Grabaciones","Gardés 30 jours sur le serveur, puis envoyés dans Google Drive et effacés du serveur.":"Se conservan 30 días en el servidor, luego se archivan en Google Drive y se eliminan del servidor."
+      "Enregistrements":"Grabaciones","Gardés 30 jours sur le serveur, puis envoyés dans Google Drive et effacés du serveur.":"Se conservan 30 días en el servidor, luego se archivan en Google Drive y se eliminan del servidor.","Besoin d’aide ?":"¿Necesitas ayuda?","Comment pouvons-nous vous aider ?":"¿Cómo podemos ayudarte?","Consulter la politique de confidentialité":"Ver la política de privacidad","Contactez votre administrateur pour obtenir de l’aide.":"Contacta con tu administrador para recibir ayuda."
     }
   };
   const stored = (()=>{try{return localStorage.getItem("takatak-language");}catch{return null;}})();
@@ -48,6 +48,14 @@
   const select=document.createElement("select");select.setAttribute("aria-label","Language / Langue / Idioma");select.innerHTML='<option value="fr">FR</option><option value="en">EN</option><option value="es">ES</option>';select.value=language;wrap.append(select);
   select.addEventListener("change",()=>{language=select.value;try{localStorage.setItem("takatak-language",language);}catch{}apply();});
   const host=document.querySelector(".tools")||document.querySelector(".auth-card")||document.querySelector("main")||document.body;host.append(wrap);
-  apply();
+  const help=document.createElement("aside");help.id="help-widget";
+  const helpButton=document.createElement("button");helpButton.type="button";helpButton.id="help-toggle";helpButton.textContent="Besoin d’aide ?";
+  const helpPanel=document.createElement("div");helpPanel.id="help-panel";helpPanel.hidden=true;
+  const helpTitle=document.createElement("strong");helpTitle.textContent="Comment pouvons-nous vous aider ?";
+  const helpText=document.createElement("p");helpText.textContent="Contactez votre administrateur pour obtenir de l’aide.";
+  const helpLink=document.createElement("a");helpLink.href="/privacy";helpLink.textContent="Consulter la politique de confidentialité";
+  helpPanel.append(helpTitle,helpText,helpLink);help.append(helpPanel,helpButton);document.body.append(help);
+  helpButton.addEventListener("click",()=>{helpPanel.hidden=!helpPanel.hidden;});
+    apply();
   new MutationObserver(records=>records.forEach(record=>{for(const node of record.addedNodes){if(node.nodeType===Node.TEXT_NODE)translateNode(node);else if(node.nodeType===Node.ELEMENT_NODE){const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);while(walker.nextNode())translateNode(walker.currentNode);}}})).observe(document.body,{childList:true,subtree:true});
 })();
