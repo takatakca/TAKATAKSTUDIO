@@ -5,6 +5,11 @@
 # Each file is at most RECORD_SEGMENT_SECONDS long and is written as a
 # fragmented MP4, so a file cut short (crash, restart) stays playable.
 
+# Fail closed until a consent-aware recorder protocol has been validated.
+# Existing lock markers are not proof of consent.
+echo "[recorder] disabled pending consent-aware recording protocol"
+exec sleep infinity
+
 SCREEN_ID="${SCREEN_ID:-0}"
 MARKER="/recordings/control/screen-${SCREEN_ID}.active"
 OUT="/recordings/screens/s$(printf %02d "${SCREEN_ID}")"

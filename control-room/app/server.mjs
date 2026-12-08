@@ -25,6 +25,7 @@ import {
 } from "./lib/screens.mjs";
 import { createSms, maskPhone } from "./lib/sms.mjs";
 import { parseWall } from "./public/wall-layout.js";
+import { reconcileDistributedTunnels } from "./lib/distributed-revocation.mjs";
 
 const PUBLIC_DIR = fileURLToPath(new URL("./public/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
@@ -37,7 +38,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   const isSupervisor = (me) => config.supervisors.includes(me.username);
 
   const closeTunnels = (screen) => {
-    for (const close of tunnels.get(screen) ?? []) close();
+    for (const tunnel of tunnels.get(screen) ?? []) tunnel.close();
     tunnels.delete(screen);
   };
 
@@ -151,8 +152,18 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (screenMatch) {
       const screen = Number(screenMatch[1]);
       if (!screenMatch[2]) return send(res, 301, "", { location: `/s${screenMatch[1]}/${url.search}` });
-      if (!me || !(await canUseScreen(db, config, me, screen, now()))) return send(res, 403, "Take this screen in the Control Room first.");
-      return proxyHttp(req, res, config, screen);
+      if (!me) return send(res, 403, "Take this screen in the Control Room first.");
+      return db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await canUseScreen(c, config, me, screen, now()))) return send(res, 403, "Take this screen in the Control Room first.");
+        if (res.destroyed) return;
+        const close = proxyHttp(req, res, config, screen);
+        if (!tunnels.has(screen)) tunnels.set(screen, new Set());
+        const tunnel={sessionHash:me.idHash,close};
+        tunnels.get(screen).add(tunnel);
+        res.once("close", () => {const set=tunnels.get(screen);set?.delete(tunnel);if(set?.size===0)tunnels.delete(screen);});
+      });
     }
 
     if (req.method === "GET") {
@@ -162,6 +173,8 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         return json(res, 200, { ok: true });
       }
       if (path === "/") return me ? page(res, "index.html") : send(res, 302, "", { location: "/login" });
+      if (path === "/privacy") return page(res, "privacy.html");
+      if (path === "/privacy-requests") return me && isSupervisor(me) ? page(res, "privacy-requests.html") : send(res, 403, "Supervisor access required.");
       if (path === "/login") return page(res, "login.html");
       if (path === "/setup") return page(res, "setup.html");
       if (path.startsWith("/assets/")) return asset(res, path.slice("/assets/".length));
@@ -213,9 +226,63 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
 
     if (!me) return json(res, 401, { ok: false, message: "Log in first." });
 
+    if (path === "/api/consent" && req.method === "GET") {
+      const row = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash = $1 AND policy_version = '2026-12-07'", [me.idHash]);
+      return json(res, 200, { ok: true, camera: row?.camera === true, screen: row?.screen === true });
+    }
+    if (path === "/api/consent" && req.method === "POST") {
+      const body = await readJson(req);
+      if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-07") return json(res, 400, { ok: false });
+      const changed = await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await c.one("SELECT id_hash FROM sessions WHERE id_hash=$1 AND expires_at>$2",[me.idHash,now()]))) return false;
+        await c.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
+        if (!body.camera || !body.screen) {
+          const scoped = {...c, tx: (fn) => fn(c)};
+          for (const row of await c.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
+            await releaseScreen(scoped, config, me, row.screen, {now: now()});
+            closeTunnels(row.screen);
+          }
+        }
+        return true;
+      });
+      if (!changed) return json(res,401,{ok:false});
+      return json(res, 200, {ok:true});
+    }
+    if (path === "/api/privacy/requests" && req.method === "POST") {
+      const body = await readJson(req);
+      if (!["access","correction","deletion","withdrawal","objection","portability"].includes(body.kind) || typeof body.detail !== "string" || body.detail.length > 2000) return json(res,400,{ok:false});
+      const row = await db.one("INSERT INTO privacy_requests (username,kind,detail,created_at) VALUES ($1,$2,$3,$4) RETURNING id", [me.username,body.kind,body.detail,now()]);
+      return json(res,201,{ok:true,id:row.id});
+    }
+    if (path === "/api/admin/privacy/requests" && req.method === "GET") {
+      if (!isSupervisor(me)) return json(res,403,{ok:false});
+      return json(res,200,{ok:true,requests:await db.many("SELECT id,username,kind,detail,created_at,status,reviewed_by,reviewed_at,review_note FROM privacy_requests ORDER BY id DESC LIMIT 200")});
+    }
+    const privacyReview = /^\/api\/admin\/privacy\/requests\/(\d+)$/.exec(path);
+    if (privacyReview && req.method === "POST") {
+      if (!isSupervisor(me)) return json(res,403,{ok:false});
+      const body = await readJson(req);
+      if (!["pending","in_review","resolved","rejected"].includes(body.status) || typeof body.note !== "string" || !body.note.trim() || body.note.length > 2000) return json(res,400,{ok:false});
+      const row = await db.one("UPDATE privacy_requests SET status=$1,review_note=$2,reviewed_by=$3,reviewed_at=$4 WHERE id=$5 RETURNING id",[body.status,body.note,me.username,now(),privacyReview[1]]);
+      return json(res,row?200:404,{ok:!!row});
+    }
+    if (path === "/api/privacy/requests" && req.method === "GET") {
+      return json(res,200,{ok:true,requests:await db.many("SELECT id,kind,created_at,status FROM privacy_requests WHERE username=$1 ORDER BY id DESC",[me.username])});
+    }
     if (req.method === "POST" && path === "/api/logout") {
-      for (const row of await db.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) closeTunnels(row.screen);
-      await endSession(db, jar.cr_session, now());
+      await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        const scoped = {...c, tx: (fn) => fn(c)};
+        await c.query("UPDATE recording_consent SET camera=false,screen=false,updated_at=$2 WHERE session_hash=$1",[me.idHash,now()]);
+        for (const row of await c.many("SELECT screen FROM locks WHERE session_hash=$1",[me.idHash])) {
+          await releaseScreen(scoped,config,me,row.screen,{now:now()});
+          closeTunnels(row.screen);
+        }
+        await endSession(scoped,jar.cr_session,now());
+      });
       return send(res, 200, JSON.stringify({ ok: true }), { "content-type": "application/json; charset=utf-8", "set-cookie": `cr_session=; ${cookieOptions(0)}` });
     }
     if (req.method === "GET" && path === "/api/me") {
@@ -228,29 +295,69 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const screen = Number(action[1]);
       if (screen < 1 || screen > config.screenCount) return json(res, 404, { ok: false, message: "Unknown screen." });
       let result;
-      if (action[2] === "take") result = await takeScreen(db, config, me, screen, now());
-      else if (action[2] === "heartbeat") result = await heartbeatScreen(db, config, me, screen, now());
+      if (action[2] === "take" || action[2] === "heartbeat") {
+        result = await db.tx(async (c) => {
+          await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+          // Screen helpers reuse this transaction rather than borrowing another connection.
+          const scoped = {...c, tx: (fn) => fn(c)};
+          const consent = await c.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+          if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) {
+            return {ok:false,status:403,message:"Recording consent required."};
+          }
+          if (action[2] === "take") {
+            const previous = await c.one("SELECT session_hash,heartbeat_at FROM locks WHERE screen=$1",[screen]);
+            const result = await takeScreen(scoped, config, me, screen, now());
+            if (result.ok && (previous?.session_hash !== me.idHash || !previous?.heartbeat_at || now()-previous.heartbeat_at > config.lockTimeoutSeconds*1000)) closeTunnels(screen);
+            return result;
+          }
+          if (!(await canUseScreen(scoped, config, me, screen, now()))) {
+            const lock = await c.one("SELECT session_hash FROM locks WHERE screen=$1", [screen]);
+            if (lock?.session_hash === me.idHash) {
+              await releaseScreen(scoped, config, me, screen, {reason:"consent_or_access_lost",now:now()});
+              closeTunnels(screen);
+            }
+            return {ok:false,status:403,message:"Screen access no longer authorized."};
+          }
+          const result = await heartbeatScreen(scoped, config, me, screen, now());
+          if (!result.ok) closeTunnels(screen);
+          return result;
+        });
+      }
       else if (action[2] === "release") {
         const body = await readJson(req);
         const force = body.force === true;
         if (force && !isSupervisor(me)) return json(res, 403, { ok: false, message: "Only the administrator can free someone else's screen." });
-        result = await releaseScreen(db, config, me, screen, { force, now: now() });
+        result = await db.tx(async (c) => {
+          await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+          const result = await releaseScreen({...c,tx:fn=>fn(c)},config,me,screen,{force,now:now()});
+          if (result.ok) closeTunnels(screen);
+          return result;
+        });
       } else {
         if (!isSupervisor(me)) return json(res, 403, { ok: false, message: "Administrator only." });
         const body = await readJson(req);
-        result = await setAdminLock(db, config, me, screen, body.locked === true, now());
-      }
-      if (!(await canUseScreen(db, config, me, screen, now()))) {
-        // Whoever no longer holds the screen loses its open streams.
-        const lock = await db.one("SELECT session_hash FROM locks WHERE screen = $1", [screen]);
-        if (!lock?.session_hash) closeTunnels(screen);
+        result = await db.tx(async (c) => {
+          await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+          const result = await setAdminLock({...c,tx:fn=>fn(c)},config,me,screen,body.locked===true,now());
+          if (result.ok && body.locked===true) closeTunnels(screen);
+          return result;
+        });
       }
       return json(res, result.ok ? 200 : result.status, result);
     }
 
     if (req.method === "POST" && path === "/api/camera") {
+      const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
+      if (consent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent required."});
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
-      const result = await appendCameraChunk(db, config.recordingsDir, me, chunk, now());
+      const result = await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        const currentConsent = await c.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+        if (currentConsent?.camera !== true) return {ok:false,status:403,message:"Camera consent withdrawn."};
+        return appendCameraChunk(c, config.recordingsDir, me, chunk, now());
+      });
       return json(res, result.ok ? 200 : result.status, result);
     }
 
@@ -314,29 +421,51 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const match = /^\/s(\d{2})\//.exec(new URL(req.url, "http://local").pathname);
       const me = await getSession(db, cookies(req).cr_session, now());
       const screen = match ? Number(match[1]) : 0;
-      if (!match || !me || !(await canUseScreen(db, config, me, screen, now()))) {
+      if (!match || !me) {
         socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return;
       }
-      const close = proxyUpgrade(req, socket, head, config, screen);
-      if (!tunnels.has(screen)) tunnels.set(screen, new Set());
-      tunnels.get(screen).add(close);
-      socket.on("close", () => tunnels.get(screen)?.delete(close));
+      await db.tx(async (c) => {
+        await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+        await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
+        if (!(await canUseScreen(c, config, me, screen, now()))) {
+          socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+          return;
+        }
+        if (socket.destroyed) return;
+        const close = proxyUpgrade(req, socket, head, config, screen);
+        if (!tunnels.has(screen)) tunnels.set(screen, new Set());
+        const tunnel={sessionHash:me.idHash,close};
+        tunnels.get(screen).add(tunnel);
+        socket.on("close", () => {const set=tunnels.get(screen);set?.delete(tunnel);if(set?.size===0)tunnels.delete(screen);});
+      });
     } catch (error) {
       console.error("[control-room]", error.message);
       socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
     }
   });
 
-  const sweep = async () => {
-    const before = new Set((await db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map((r) => r.screen));
-    await sweepStaleLocks(db, config, now());
-    const still = new Set((await db.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map((r) => r.screen));
+  const sweep = async () => db.tx(async (c) => {
+    await c.query("SELECT pg_advisory_xact_lock(7401202614)");
+    const before = new Set((await c.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map(r=>r.screen));
+    await sweepStaleLocks({...c,tx:fn=>fn(c)},config,now());
+    const still = new Set((await c.many("SELECT screen FROM locks WHERE username IS NOT NULL")).map(r=>r.screen));
     for (const screen of before) if (!still.has(screen)) closeTunnels(screen);
-  };
+  });
   const timer = setInterval(() => sweep().catch((error) => console.error("[control-room] sweep:", error.message)), 15_000);
   timer.unref();
-  server.on("close", () => clearInterval(timer));
+  // Each instance independently polls the shared PostgreSQL authority and closes its own tunnels.
+  let revocationRunning=false;
+  const revocationTimer=setInterval(()=>{
+    if(revocationRunning)return;
+    revocationRunning=true;
+    reconcileDistributedTunnels({db,config,tunnels,now}).catch((error)=>{
+      console.error("[control-room] distributed revocation:",error.message);
+      for(const screen of [...tunnels.keys()])closeTunnels(screen);
+    }).finally(()=>{revocationRunning=false;});
+  },500);
+  revocationTimer.unref();
+  server.on("close", () => {clearInterval(timer);clearInterval(revocationTimer);});
   server.sweep = sweep;
   return server;
 }

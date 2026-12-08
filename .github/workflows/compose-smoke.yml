@@ -47,6 +47,22 @@ jobs:
             sleep 2
           done
           docker compose logs control-room; exit 1
+      - name: Full PostgreSQL outage fails health closed and recovers after restart
+        run: |
+          set -eu
+          docker compose stop control-db
+          failed=0
+          for i in $(seq 1 20); do
+            if docker compose exec -T control-room node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"; then sleep 1; else failed=1; break; fi
+            sleep 1
+          done
+          [ "$failed" = 1 ] || { echo "healthz stayed healthy while PostgreSQL was stopped"; exit 1; }
+          docker compose start control-db
+          for i in $(seq 1 40); do
+            if docker compose exec -T control-room node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"; then echo "database recovery ok"; exit 0; fi
+            sleep 2
+          done
+          docker compose logs control-db control-room; exit 1
       - name: Admin commands, persistence across restart
         run: |
           docker compose exec -T control-room node bin/admin.mjs prepare abdullah ci@example.test +15145550199 | sed 's/token=.*/token=<hidden>/'
@@ -86,3 +102,56 @@ jobs:
         run: docker build -t takatak-screen:ci control-room/screen
       - name: Image contents check
         run: docker run --rm --entrypoint sh takatak-screen:ci -c 'node --version && git --version && gh --version | head -1 && (command -v code || true) && (command -v cursor || true) && ffmpeg -version | head -1'
+
+      - name: Screen container restart rotates boot identity without recording
+        run: |
+          set -eu
+          docker volume create recording-boot-ci
+          trap 'docker rm -f recording-boot-ci >/dev/null 2>&1 || true; docker volume rm recording-boot-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name recording-boot-ci -e SCREEN_ID=1 -v recording-boot-ci:/recordings takatak-screen:ci
+          wait_boot() {
+            for i in $(seq 1 90); do
+              value=$(docker exec recording-boot-ci cat /recordings/control/screen-1.boot 2>/dev/null || true)
+              if echo "$value" | grep -Eq '^[a-f0-9]{64}$' && [ "$value" != "${1:-}" ]; then echo "$value"; return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          first=$(wait_boot)
+          docker build -t takatak-control:ci control-room/app
+          docker run --rm -v recording-boot-ci:/recordings --entrypoint node takatak-control:ci -e 'const fs=require("node:fs"); const p="/recordings/control/"; if(process.getuid()!==1000)throw Error("unexpected UID"); if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p+"screen-1.boot","utf8")))throw Error("boot unreadable"); fs.writeFileSync(p+"permission-probe","ok",{flag:"wx",mode:0o600}); fs.unlinkSync(p+"permission-probe");'
+          docker exec recording-boot-ci touch /recordings/control/screen-1.lease.json
+          docker restart recording-boot-ci
+          second=$(wait_boot "$first")
+          test "$first" != "$second"
+          docker exec recording-boot-ci test ! -e /recordings/control/screen-1.lease.json
+          docker exec recording-boot-ci sh -c '! pgrep -x ffmpeg'
+
+      - name: Shared volume permissions with app-first and concurrent startup
+        run: |
+          set -eu
+          for order in app-first concurrent; do
+            vol="recording-${order}-ci"
+            docker volume create "$vol"
+            trap 'docker rm -f order-app order-screen >/dev/null 2>&1 || true; docker volume rm "$vol" >/dev/null 2>&1 || true' EXIT
+            docker create --name order-app -v "$vol":/recordings --entrypoint node takatak-control:ci -e 'const fs=require("node:fs"); const p="/recordings/control/"; if(process.getuid()!==1000)process.exit(1); fs.mkdirSync(p,{recursive:true,mode:0o700}); let n=0; const timer=setInterval(()=>{try{if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p+"screen-1.boot","utf8")))throw Error("boot"); fs.writeFileSync(p+"probe","ok",{flag:"wx",mode:0o600}); fs.unlinkSync(p+"probe"); clearInterval(timer);}catch(e){if(++n>=90){console.error(e);process.exit(1);}}},2000);'
+            docker create --name order-screen -e SCREEN_ID=1 -v "$vol":/recordings takatak-screen:ci
+            if [ "$order" = app-first ]; then
+              docker start order-app
+              for i in $(seq 1 30); do
+                if docker exec order-app test -d /recordings/control; then break; fi
+                sleep 1
+              done
+              docker exec order-app test -d /recordings/control
+              docker start order-screen
+            else
+              docker start order-app & a=$!
+              docker start order-screen & b=$!
+              wait "$a"; wait "$b"
+            fi
+            test "$(docker wait order-app)" = 0
+            docker exec order-screen sh -c '! pgrep -x ffmpeg'
+            docker rm -f order-app order-screen
+            docker volume rm "$vol"
+            trap - EXIT
+          done
