@@ -46,7 +46,7 @@
   }
   const wrap=document.createElement("label");wrap.id="language-picker";wrap.setAttribute("aria-label","Language / Langue / Idioma");
   const select=document.createElement("select");select.setAttribute("aria-label","Language / Langue / Idioma");select.innerHTML='<option value="fr">FR</option><option value="en">EN</option><option value="es">ES</option>';select.value=language;wrap.append(select);
-  select.addEventListener("change",()=>{language=select.value;try{localStorage.setItem("takatak-language",language);}catch{}apply();});
+  select.addEventListener("change",()=>{language=select.value;try{localStorage.setItem("takatak-language",language);}catch{}apply();window.dispatchEvent(new CustomEvent("takatak:language-change"));});
   const host=document.querySelector(".tools")||document.querySelector(".auth-card")||document.querySelector("main")||document.body;host.append(wrap);
   const help=document.createElement("aside");help.id="help-widget";
   const helpButton=document.createElement("button");helpButton.type="button";helpButton.id="help-toggle";helpButton.textContent="Besoin d’aide ?";
