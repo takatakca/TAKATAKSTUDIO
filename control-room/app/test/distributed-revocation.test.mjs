@@ -102,3 +102,11 @@ test("two live Control Room instances revoke their separate HTTP tunnels on shar
   await Promise.all([new Promise(resolve=>a.close(resolve)),new Promise(resolve=>b.close(resolve)),new Promise(resolve=>screen.close(resolve))]);
  }
 });
+
+test("a hung PostgreSQL query times out and closes the tunnel fail-closed",async()=>{
+ let closed=0;
+ const tunnels=new Map([[1,new Set([{sessionHash:"hung",close:()=>closed++}])]]);
+ const hung={one:()=>new Promise(()=>{})};
+ assert.equal(await reconcileDistributedTunnels({db:hung,config:{},tunnels,timeoutMs:15}),1);
+ assert.equal(closed,1);assert.equal(tunnels.size,0);
+});
