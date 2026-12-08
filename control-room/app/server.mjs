@@ -174,6 +174,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       }
       if (path === "/") return me ? page(res, "index.html") : send(res, 302, "", { location: "/login" });
       if (path === "/privacy") return page(res, "privacy.html");
+      if (path === "/privacy-requests") return me && isSupervisor(me) ? page(res, "privacy-requests.html") : send(res, 403, "Supervisor access required.");
       if (path === "/login") return page(res, "login.html");
       if (path === "/setup") return page(res, "setup.html");
       if (path.startsWith("/assets/")) return asset(res, path.slice("/assets/".length));
