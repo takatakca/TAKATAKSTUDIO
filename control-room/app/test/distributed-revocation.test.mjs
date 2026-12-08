@@ -40,21 +40,6 @@ test("distributed tunnel reconciliation fails closed when PostgreSQL is unavaila
  assert.equal(a,1);assert.equal(b,1);
 });
 
-import http from "node:http";
-import {prepareAccount,completeSetup} from "../lib/auth.mjs";
-import {createServer} from "../server.mjs";
-
-async function listen(server){await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));return server.address().port;}
-async function loginOn(base,codes){
- const headers={"content-type":"application/json",origin:base};
- const one=await fetch(base+"/api/login",{method:"POST",headers,body:JSON.stringify({username:"sheroz",password:"a-long-family-password"})});
- assert.equal(one.status,200);
- const pending=one.headers.get("set-cookie").split(";")[0];
- const two=await fetch(base+"/api/verify",{method:"POST",headers:{...headers,cookie:pending},body:JSON.stringify({code:codes.at(-1)})});
- assert.equal(two.status,200);
- return two.headers.getSetCookie().find(v=>v.startsWith("cr_session=")).split(";")[0];
-}
-
 test("two independent Control Room instances close their own HTTP tunnels after shared PostgreSQL consent withdrawal",async()=>{
  const screen=http.createServer((req,res)=>{
   res.writeHead(200,{"content-type":"text/plain"});res.write("stream-start");
