@@ -29,10 +29,10 @@
     if(node.nodeType!==Node.TEXT_NODE)return;
     const current=node.nodeValue;
     if(!current.trim())return;
-    if(translated.has(node)&&translated.get(node)===current)return;
-    original.set(node,current);
-    const key=current.trim(),value=dictionaries[language]?.[key];
-    if(value){const leading=current.match(/^\s*/)?.[0]||"",trailing=current.match(/\s*$/)?.[0]||"";node.nodeValue=leading+value+trailing;}
+    const source=translated.has(node)&&translated.get(node)===current?(original.get(node)||current):current;
+    original.set(node,source);
+    const key=source.trim(),value=dictionaries[language]?.[key];
+    if(value){const leading=source.match(/^\s*/)?.[0]||"",trailing=source.match(/\s*$/)?.[0]||"";node.nodeValue=leading+value+trailing;}else node.nodeValue=source;
     translated.set(node,node.nodeValue);
   }
   function apply() {
