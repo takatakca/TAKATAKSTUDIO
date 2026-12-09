@@ -10,7 +10,7 @@
   };
   const current=()=>words[lang()]||words.fr;
   window.takatakLoadOptional=(loader)=>{if(consent?.optional===true&&typeof loader==="function")loader();};
-  function save(optional){consent={essential:true,optional,updatedAt:new Date().toISOString(),policy:"2026-12-07"};try{localStorage.setItem(KEY,JSON.stringify(consent));}catch{}banner.remove();window.dispatchEvent(new CustomEvent("takatak:cookie-consent",{detail:consent}));}
+  function save(optional){consent={essential:true,optional,updatedAt:new Date().toISOString(),policy:"2026-12-09"};try{localStorage.setItem(KEY,JSON.stringify(consent));}catch{}banner.remove();window.dispatchEvent(new CustomEvent("takatak:cookie-consent",{detail:consent}));}
   const banner=document.createElement("section");banner.id="cookie-consent";banner.setAttribute("aria-live","polite");
   const title=document.createElement("strong"),body=document.createElement("p"),link=document.createElement("a"),actions=document.createElement("div");
   const accept=document.createElement("button"),reject=document.createElement("button");

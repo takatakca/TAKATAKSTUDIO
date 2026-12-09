@@ -25,6 +25,7 @@
       <button id="share-layout" class="ghost" hidden title="Cette disposition devient celle de tous les appareils sans disposition à eux">Partager la disposition</button>
       <button id="use-shared" class="ghost" title="Reprendre la disposition partagée sur cet appareil">Disposition partagée</button>
       <button id="wall-full" class="ghost" title="Plein écran">⛶</button>
+      <button id="open-consent" class="ghost">Confidentialité</button>
     </div>
     <div class="me">
       <span class="rec" id="rec-state">Caméra…</span>
@@ -34,6 +35,20 @@
       <button id="logout" class="ghost">Quitter</button>
     </div>
   </header>
+
+  <section id="consent-panel" class="consent" aria-labelledby="consent-title" hidden>
+    <h2 id="consent-title">Votre consentement</h2>
+    <p>Rien n'est capté avant votre choix. Cochez ce que vous acceptez pour cette session.</p>
+    <label class="check"><input type="checkbox" id="allow-camera"> <span>J'accepte que ma caméra soit filmée (image seulement, sans le son) pendant ma session.</span></label>
+    <label class="check"><input type="checkbox" id="allow-screen"> <span>J'accepte que l'écran partagé que j'utilise soit enregistré.</span></label>
+    <p class="hint">Sans ces deux accords, vous ne pouvez pas utiliser les écrans partagés. Vous pouvez refuser ou retirer votre accord à tout moment : la capture s'arrête aussitôt.</p>
+    <div class="consent-actions">
+      <button id="save-consent">Enregistrer mon choix</button>
+      <button id="withdraw-consent" class="ghost">Tout refuser</button>
+      <a href="/privacy">Lire la politique de confidentialité et exercer mes droits</a>
+    </div>
+    <p role="status" id="privacy-status"></p>
+  </section>
 
   <p id="banner" class="banner" hidden></p>
   <div id="unplaced" class="unplaced" hidden></div>
@@ -58,7 +73,7 @@
       </section>
       <section id="supervisor" hidden>
         <h2>Journal des accès</h2>
-        <p><a href="/privacy-requests">Demandes de confidentialité / Privacy requests</a></p>
+        <p><a href="/privacy-requests">Demandes de confidentialité</a></p>
         <ul id="events" class="list"></ul>
         <h2>Enregistrements</h2>
         <p class="hint">Gardés 30 jours sur le serveur, puis envoyés dans Google Drive et effacés du serveur.</p>
@@ -92,6 +107,5 @@
   <script src="/assets/language.js"></script>
   <script src="/assets/cookie-consent.js"></script>
   <script type="module" src="/assets/app.js"></script>
-<p><a href="/privacy">Confidentialité / Privacy</a></p>
 </body>
 </html>

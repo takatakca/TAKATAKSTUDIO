@@ -34,7 +34,7 @@ test("taking a screen needs a live camera; it starts the recording marker", asyn
   assert.equal((await takeScreen(ctx.db, ctx.config, sheroz, 1, t)).ok, true);
   assert.equal(readFileSync(markerPath(ctx.config.recordingsDir, 1), "utf8").trim(), "sheroz");
   assert.equal(await canUseScreen(ctx.db, ctx.config, sheroz, 1, t), false, "lock alone is not consent");
-  await ctx.db.query("INSERT INTO recording_consent (session_hash,username,policy_version,camera,screen,updated_at) VALUES ($1,$2,$3,true,true,$4)", [sheroz.idHash,sheroz.username,"2026-12-07",t]);
+  await ctx.db.query("INSERT INTO recording_consent (session_hash,username,policy_version,camera,screen,updated_at) VALUES ($1,$2,$3,true,true,$4)", [sheroz.idHash,sheroz.username,"2026-12-09",t]);
   assert.equal(await canUseScreen(ctx.db, ctx.config, sheroz, 1, t), true);
   await ctx.db.query("UPDATE recording_consent SET screen=false WHERE session_hash=$1",[sheroz.idHash]);
   assert.equal(await canUseScreen(ctx.db, ctx.config, sheroz, 1, t), false, "revocation denies access even with a stale lock");

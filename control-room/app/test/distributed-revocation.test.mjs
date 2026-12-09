@@ -14,7 +14,7 @@ test("two independent instance registries revoke their own active tunnels after 
  await ensureScreens(db,config.screenCount);
  await db.query("INSERT INTO sessions(id_hash,username,created_at,expires_at) VALUES ($1,'sheroz',$2,$3)",[id,now-1000,now+60000]);
  await db.query("UPDATE locks SET username='sheroz',session_hash=$1,acquired_at=$2,heartbeat_at=$2 WHERE screen=$3",[id,now,screen]);
- await db.query("INSERT INTO recording_consent(session_hash,username,policy_version,camera,screen,updated_at) VALUES ($1,'sheroz','2026-12-07',true,true,$2)",[id,now]);
+ await db.query("INSERT INTO recording_consent(session_hash,username,policy_version,camera,screen,updated_at) VALUES ($1,'sheroz','2026-12-09',true,true,$2)",[id,now]);
  let a=0,b=0;
  const instanceA=new Map([[screen,new Set([{sessionHash:id,close:()=>a++}])]]);
  const instanceB=new Map([[screen,new Set([{sessionHash:id,close:()=>b++}])]]);
@@ -58,13 +58,13 @@ test("two live Control Room instances revoke their separate HTTP tunnels on shar
   assert.equal(verified.status,200);
   const cookie=verified.headers.getSetCookie().find(x=>x.startsWith("cr_session=")).split(";")[0];
   const auth={cookie,origin:baseA,"content-type":"application/json"};
-  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers:auth,body:JSON.stringify({camera:true,screen:true,version:"2026-12-07"})})).status,200);
+  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers:auth,body:JSON.stringify({camera:true,screen:true,version:"2026-12-09"})})).status,200);
   assert.equal((await fetch(baseA+"/api/screens/1/take",{method:"POST",headers:auth,body:"{}"})).status,200);
   const ra=await fetch(baseA+"/s01/instance-a",{headers:{cookie}}),rb=await fetch(baseB+"/s01/instance-b",{headers:{cookie}});
   assert.equal(ra.status,200);assert.equal(rb.status,200);
   const readerA=ra.body.getReader(),readerB=rb.body.getReader();await readerA.read();await readerB.read();
   const remoteClosed=(async()=>{try{while(true){if((await readerB.read()).done)return true;}}catch{return true;}})();
-  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers:auth,body:JSON.stringify({camera:true,screen:false,version:"2026-12-07"})})).status,200);
+  assert.equal((await fetch(baseA+"/api/consent",{method:"POST",headers:auth,body:JSON.stringify({camera:true,screen:false,version:"2026-12-09"})})).status,200);
   assert.equal(await Promise.race([remoteClosed,new Promise(resolve=>setTimeout(()=>resolve(false),2500))]),true);
   await readerA.cancel().catch(()=>{});
  }finally{

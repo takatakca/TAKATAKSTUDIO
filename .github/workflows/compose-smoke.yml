@@ -33,6 +33,8 @@ jobs:
             echo "TWILIO_ACCOUNT_SID=ACplaceholder"
             echo "TWILIO_AUTH_TOKEN=placeholder"
             echo "TWILIO_VERIFY_SERVICE_SID=VAplaceholder"
+            echo "PRIVACY_OFFICER_CONTACT=ci-privacy@example.test"
+            echo "ARCHIVE_RETENTION_MONTHS=12"
           } > .env
           docker compose config -q
       - name: Build and start database, backup and app (screens built in their own job)
@@ -155,3 +157,27 @@ jobs:
             docker volume rm "$vol"
             trap - EXIT
           done
+
+      - name: Screen recorder obeys the lease (records only while a valid lease is renewed)
+        run: |
+          set -eu
+          docker volume create recorder-lease-ci
+          trap 'docker logs --tail 40 recorder-lease-ci 2>&1 || true; docker rm -f recorder-lease-ci >/dev/null 2>&1 || true; docker volume rm recorder-lease-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name recorder-lease-ci --shm-size 1g -e SCREEN_ID=1 -e RECORD_SEGMENT_SECONDS=600 -v recorder-lease-ci:/recordings takatak-screen:ci
+          for i in $(seq 1 90); do docker logs recorder-lease-ci 2>&1 | grep -q "\[recorder\] screen 1 ready" && break; sleep 2; done
+          docker logs recorder-lease-ci 2>&1 | grep "\[recorder\] screen 1 ready"
+          # A lock marker alone must never start a recording.
+          docker exec recorder-lease-ci sh -c 'echo ci > /recordings/control/screen-1.active'
+          sleep 6
+          docker exec recorder-lease-ci sh -c '! pgrep -x ffmpeg'
+          # Renew a valid lease every second for 20 s, then stop renewing (marker stays).
+          docker exec -d recorder-lease-ci node -e 'const fs=require("node:fs"),d="/recordings/control/",boot=fs.readFileSync(d+"screen-1.boot","utf8"),end=Date.now()+20000;const t=setInterval(()=>{const now=Date.now();if(now>end){clearInterval(t);return;}fs.writeFileSync(d+".l.tmp",JSON.stringify({version:1,screen:1,bootNonce:boot,generation:"a".repeat(64),issuedAt:now,expiresAt:now+5000}));fs.renameSync(d+".l.tmp",d+"screen-1.lease.json");},1000);'
+          started=no
+          for i in $(seq 1 15); do if docker exec recorder-lease-ci pgrep -x ffmpeg >/dev/null; then started=yes; break; fi; sleep 1; done
+          test "$started" = yes
+          echo "recording started under a valid lease"
+          sleep 28
+          docker exec recorder-lease-ci sh -c '! pgrep -x ffmpeg'
+          docker exec recorder-lease-ci test -e /recordings/control/screen-1.active
+          docker exec recorder-lease-ci sh -c 'ls -l /recordings/screens/s01/*/ && test -n "$(find /recordings/screens/s01 -name "*.mp4" -size +0)"'
+          echo "recording stopped when the lease expired, marker still present"

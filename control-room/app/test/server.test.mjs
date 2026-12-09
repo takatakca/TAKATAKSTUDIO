@@ -96,7 +96,7 @@ test("a screen is reachable only by its holder; the screen password never reache
     assert.equal(noConsent.status,403);
     const deniedCamera = await fetch(`${t.base}/api/camera`, {method:"POST",headers,body:"unconsented"});
     assert.equal(deniedCamera.status,403);
-    const grant = await fetch(`${t.base}/api/consent`, {method:"POST",headers,body:JSON.stringify({camera:true,screen:true,version:"2026-12-07"})});
+    const grant = await fetch(`${t.base}/api/consent`, {method:"POST",headers,body:JSON.stringify({camera:true,screen:true,version:"2026-12-09"})});
     assert.equal(grant.status,200);
     const noCam = await fetch(`${t.base}/api/screens/1/take`, { method: "POST", headers, body: "{}" });
     assert.equal(noCam.status, 412);
@@ -147,7 +147,7 @@ test("a screen is reachable only by its holder; the screen password never reache
     });
     assert.match(anonymousWs, /403/);
 
-    const release = await fetch(`${t.base}/api/consent`, { method: "POST", headers, body: JSON.stringify({camera:false,screen:false,version:"2026-12-07"}) });
+    const release = await fetch(`${t.base}/api/consent`, { method: "POST", headers, body: JSON.stringify({camera:false,screen:false,version:"2026-12-09"}) });
     assert.equal(release.status, 200);
     assert.equal((await fetch(`${t.base}/s01/`, { headers })).status, 403);
 
@@ -191,7 +191,7 @@ test("concurrent camera uploads and consent withdrawal stop subsequent writes", 
   const t = await start();
   try {
     const headers = await login(t);
-    const consent = (value) => fetch(t.base + "/api/consent", {method:"POST",headers,body:JSON.stringify({camera:value,screen:value,version:"2026-12-07"})});
+    const consent = (value) => fetch(t.base + "/api/consent", {method:"POST",headers,body:JSON.stringify({camera:value,screen:value,version:"2026-12-09"})});
     const upload = () => fetch(t.base + "/api/camera", {method:"POST",headers,body:Buffer.from("chunk")});
     assert.equal((await consent(true)).status,200);
     assert.equal((await upload()).status,200);
@@ -211,7 +211,7 @@ test("withdrawal closes an active websocket and prevents concurrent screen acqui
   try {
     const headers = await login(t);
     const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
-    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-09"})).status,200);
     assert.equal((await fetch(t.base+"/api/camera",{method:"POST",headers,body:"chunk"})).status,200);
     assert.equal((await post("/api/screens/1/take",{})).status,200);
     socket = net.connect(t.port,"127.0.0.1");
@@ -223,7 +223,7 @@ test("withdrawal closes an active websocket and prevents concurrent screen acqui
       socket.on("data",chunk=>{data+=chunk.toString();if(data.includes("101 Switching Protocols"))resolve();});
       setTimeout(()=>reject(new Error("upgrade timeout")),3000).unref();
     });
-    const [withdrawal,...actions] = await Promise.all([post("/api/consent",{camera:false,screen:false,version:"2026-12-07"}),post("/api/screens/1/heartbeat",{}),post("/api/screens/2/take",{})]);
+    const [withdrawal,...actions] = await Promise.all([post("/api/consent",{camera:false,screen:false,version:"2026-12-09"}),post("/api/screens/1/heartbeat",{}),post("/api/screens/2/take",{})]);
     assert.equal(withdrawal.status,200);
     for(const response of actions) assert.ok([200,403].includes(response.status));
     await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error("tunnel remained open")),3000).unref())]);
@@ -239,7 +239,7 @@ test("consent withdrawal terminates an active HTTP stream", async () => {
   try {
     const headers = await login(t);
     const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
-    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+    assert.equal((await post("/api/consent",{camera:true,screen:true,version:"2026-12-09"})).status,200);
     assert.equal((await fetch(t.base+"/api/camera",{method:"POST",headers,body:"chunk"})).status,200);
     assert.equal((await post("/api/screens/1/take",{})).status,200);
     let response;
@@ -254,7 +254,7 @@ test("consent withdrawal terminates an active HTTP stream", async () => {
       setTimeout(()=>reject(new Error("stream start timeout")),3000).unref();
     });
     const closed=new Promise(resolve=>response.once("close",resolve));
-    assert.equal((await post("/api/consent",{camera:false,screen:false,version:"2026-12-07"})).status,200);
+    assert.equal((await post("/api/consent",{camera:false,screen:false,version:"2026-12-09"})).status,200);
     await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(new Error("HTTP stream remained open")),3000).unref())]);
     assert.equal(response.complete,false);
     assert.equal((await fetch(t.base+"/s01/",{headers})).status,403);
@@ -266,7 +266,7 @@ test("logout racing consent and capture cannot restore a terminated session", as
   try {
     const headers = await login(t);
     const post = (path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
-    const grant = {camera:true,screen:true,version:"2026-12-07"};
+    const grant = {camera:true,screen:true,version:"2026-12-09"};
     assert.equal((await post("/api/consent",grant)).status,200);
     assert.equal((await post("/api/camera","chunk")).status,200);
     assert.equal((await post("/api/screens/1/take",{})).status,200);
@@ -286,7 +286,7 @@ test("administrator lock racing two sessions leaves no authorized screen holder"
     const admin = await login(t,"takatak");
     const post = (headers,path,body) => fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
     for(const headers of [first,admin]) {
-      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-09"})).status,200);
       assert.equal((await post(headers,"/api/camera","chunk")).status,200);
     }
     assert.equal((await post(first,"/api/screens/1/take",{})).status,200);
@@ -306,7 +306,7 @@ test("expired owner HTTP stream closes before another session takes screen", asy
     const first=await login(t), second=await login(t,"takatak");
     const post=(headers,path,body)=>fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
     for(const headers of [first,second]) {
-      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-07"})).status,200);
+      assert.equal((await post(headers,"/api/consent",{camera:true,screen:true,version:"2026-12-09"})).status,200);
       assert.equal((await post(headers,"/api/camera","chunk")).status,200);
     }
     assert.equal((await post(first,"/api/screens/1/take",{})).status,200);
@@ -333,7 +333,7 @@ test("consent withdrawal and logout remove active recording leases in PostgreSQL
  try{
   const headers=await login(t);
   const post=(path,body)=>fetch(t.base+path,{method:"POST",headers,body:JSON.stringify(body)});
-  const grant={camera:true,screen:true,version:"2026-12-07"};
+  const grant={camera:true,screen:true,version:"2026-12-09"};
   for(const action of ["/api/consent","/api/logout"]){
    assert.equal((await post("/api/consent",grant)).status,200);
    assert.equal((await post("/api/camera","chunk")).status,200);

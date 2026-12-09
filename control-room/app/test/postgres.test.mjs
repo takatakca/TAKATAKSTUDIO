@@ -140,3 +140,14 @@ test("health check answers only when PostgreSQL answers", async () => {
 test("openDb refuses to start without DATABASE_URL", async () => {
   await assert.rejects(openDb(""), /DATABASE_URL is required/);
 });
+
+// ---------------------------------------------------------------- Law 25 (Taktak, 2026-12-09)
+test("Law 25 configuration: production refuses to start without the privacy officer's contact and the archive retention", () => {
+  const base = { NODE_ENV: "production", SMS_MODE: "twilio", TWILIO_ACCOUNT_SID: "AC", TWILIO_AUTH_TOKEN: "t", TWILIO_VERIFY_SERVICE_SID: "VA", DATABASE_URL: "postgres://a:b@db:5432/c", PUBLIC_ORIGIN: "https://x.example", SCREEN_PASSWORD: "x".repeat(20) };
+  const missing = loadConfig(base).problems;
+  assert.ok(missing.some((p) => /PRIVACY_OFFICER_CONTACT/.test(p)));
+  assert.ok(missing.some((p) => /ARCHIVE_RETENTION_MONTHS/.test(p)));
+  const ok = loadConfig({ ...base, PRIVACY_OFFICER_CONTACT: "privacy@example.test", ARCHIVE_RETENTION_MONTHS: "12" });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.config.privacyOfficerName, "Pierre Lévesque");
+});

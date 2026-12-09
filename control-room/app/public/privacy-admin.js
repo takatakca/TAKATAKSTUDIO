@@ -1,3 +1,49 @@
-const list=document.getElementById("privacy-admin-list"),status=document.getElementById("privacy-admin-status");
-async function load(){const r=await fetch("/api/admin/privacy/requests");if(!r.ok){status.textContent="Accès superviseur requis / Supervisor access required.";return;}const d=await r.json();list.replaceChildren();for(const item of d.requests||[]){const li=document.createElement("li"),title=document.createElement("strong"),detail=document.createElement("p"),select=document.createElement("select"),note=document.createElement("textarea"),button=document.createElement("button");title.textContent="#"+item.id+" "+item.username+" — "+item.kind+" — "+item.status;detail.textContent=item.detail;for(const v of ["pending","in_review","resolved","rejected"]){const o=document.createElement("option");o.value=v;o.textContent=v;o.selected=v===item.status;select.append(o);}note.placeholder="Note de traitement / Review note";note.maxLength=2000;button.type="button";button.textContent="Enregistrer / Save";button.addEventListener("click",async()=>{const r=await fetch("/api/admin/privacy/requests/"+item.id,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status:select.value,note:note.value})});status.textContent=r.ok?"Mise à jour enregistrée / Update saved.":"Une note est requise / A review note is required.";if(r.ok)load();});li.append(title,detail,select,note,button);list.append(li);}}
+// Supervisor queue for rights requests.
+const list = document.getElementById("privacy-admin-list");
+const status = document.getElementById("privacy-admin-status");
+const KINDS = { access: "Accès", correction: "Rectification", deletion: "Suppression", withdrawal: "Retrait du consentement", objection: "Opposition", portability: "Copie" };
+const STATES = { pending: "Reçue", in_review: "En traitement", resolved: "Réglée", rejected: "Refusée" };
+
+async function load() {
+  const response = await fetch("/api/admin/privacy/requests").catch(() => null);
+  if (!response?.ok) {
+    status.textContent = "Accès réservé aux superviseurs.";
+    return;
+  }
+  const data = await response.json();
+  list.replaceChildren();
+  if (!data.requests.length) status.textContent = "Aucune demande pour l'instant.";
+  for (const item of data.requests) {
+    const li = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = `#${item.id} · ${item.username} · ${KINDS[item.kind] || item.kind} · ${new Date(Number(item.created_at)).toLocaleDateString()}`;
+    const detail = document.createElement("p");
+    detail.textContent = item.detail;
+    const exportLink = document.createElement("a");
+    exportLink.href = `/api/privacy/export?username=${encodeURIComponent(item.username)}`;
+    exportLink.download = "";
+    exportLink.textContent = "Télécharger les renseignements de ce compte";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "État");
+    for (const [value, label] of Object.entries(STATES)) select.add(new Option(label, value, false, value === item.status));
+    const note = document.createElement("textarea");
+    note.placeholder = "Note de traitement (obligatoire)";
+    note.maxLength = 2000;
+    note.value = item.review_note || "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Enregistrer";
+    button.addEventListener("click", async () => {
+      const saved = await fetch(`/api/admin/privacy/requests/${item.id}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: select.value, note: note.value }),
+      }).catch(() => null);
+      status.textContent = saved?.ok ? "Mise à jour enregistrée." : "Écrivez une note de traitement avant d'enregistrer.";
+      if (saved?.ok) load();
+    });
+    li.append(title, detail, exportLink, select, note, button);
+    list.append(li);
+  }
+}
 load();

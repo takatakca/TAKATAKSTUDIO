@@ -26,6 +26,8 @@ import {
 import { createSms, maskPhone } from "./lib/sms.mjs";
 import { parseWall } from "./public/wall-layout.js";
 import { reconcileDistributedTunnels } from "./lib/distributed-revocation.mjs";
+import { refreshRecordingLease } from "./lib/lease-coordinator.mjs";
+import { exportUserData, logConsent, POLICY_VERSION, renderPolicy } from "./lib/privacy.mjs";
 
 const PUBLIC_DIR = fileURLToPath(new URL("./public/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
@@ -100,7 +102,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   }
 
   function page(res, name) {
-    const html = readFileSync(join(PUBLIC_DIR, name));
+    const html = name === "privacy.html" ? renderPolicy(join(PUBLIC_DIR, name), config) : readFileSync(join(PUBLIC_DIR, name));
     send(res, 200, html, {
       "content-type": TYPES[".html"],
       "content-security-policy": PAGE_CSP,
@@ -174,7 +176,10 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       }
       if (path === "/") return me ? page(res, "index.html") : send(res, 302, "", { location: "/login" });
       if (path === "/privacy") return page(res, "privacy.html");
-      if (path === "/privacy-requests") return me && isSupervisor(me) ? page(res, "privacy-requests.html") : send(res, 403, "Supervisor access required.");
+      if (path === "/privacy-requests") {
+        if (!me) return send(res, 302, "", { location: "/login" });
+        return isSupervisor(me) ? page(res, "privacy-requests.html") : send(res, 403, "Supervisor access required.");
+      }
       if (path === "/login") return page(res, "login.html");
       if (path === "/setup") return page(res, "setup.html");
       if (path.startsWith("/assets/")) return asset(res, path.slice("/assets/".length));
@@ -227,17 +232,18 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (!me) return json(res, 401, { ok: false, message: "Log in first." });
 
     if (path === "/api/consent" && req.method === "GET") {
-      const row = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash = $1 AND policy_version = '2026-12-07'", [me.idHash]);
-      return json(res, 200, { ok: true, camera: row?.camera === true, screen: row?.screen === true });
+      const row = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash = $1 AND policy_version = '2026-12-09'", [me.idHash]);
+      return json(res, 200, { ok: true, camera: row?.camera === true, screen: row?.screen === true, decided: Boolean(row), version: POLICY_VERSION });
     }
     if (path === "/api/consent" && req.method === "POST") {
       const body = await readJson(req);
-      if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-07") return json(res, 400, { ok: false });
+      if (typeof body.camera !== "boolean" || typeof body.screen !== "boolean" || body.version !== "2026-12-09") return json(res, 400, { ok: false });
       const changed = await db.tx(async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(7401202614)");
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
         if (!(await c.one("SELECT id_hash FROM sessions WHERE id_hash=$1 AND expires_at>$2",[me.idHash,now()]))) return false;
         await c.query("INSERT INTO recording_consent (session_hash, username, policy_version, camera, screen, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_hash) DO UPDATE SET policy_version=excluded.policy_version,camera=excluded.camera,screen=excluded.screen,updated_at=excluded.updated_at", [me.idHash,me.username,body.version,body.camera,body.screen,now()]);
+        await logConsent(c, { username: me.username, camera: body.camera, screen: body.screen, now: now() });
         if (!body.camera || !body.screen) {
           const scoped = {...c, tx: (fn) => fn(c)};
           for (const row of await c.many("SELECT screen FROM locks WHERE session_hash = $1", [me.idHash])) {
@@ -253,7 +259,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     if (path === "/api/privacy/requests" && req.method === "POST") {
       const body = await readJson(req);
       if (!["access","correction","deletion","withdrawal","objection","portability"].includes(body.kind) || typeof body.detail !== "string" || body.detail.length > 2000) return json(res,400,{ok:false});
+      if (!body.detail.trim()) return json(res,400,{ok:false});
       const row = await db.one("INSERT INTO privacy_requests (username,kind,detail,created_at) VALUES ($1,$2,$3,$4) RETURNING id", [me.username,body.kind,body.detail,now()]);
+      await logEvent(db, { username: me.username, type: "privacy.request_created", detail: `#${row.id} ${body.kind}`, now: now() });
       return json(res,201,{ok:true,id:row.id});
     }
     if (path === "/api/admin/privacy/requests" && req.method === "GET") {
@@ -266,7 +274,21 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       const body = await readJson(req);
       if (!["pending","in_review","resolved","rejected"].includes(body.status) || typeof body.note !== "string" || !body.note.trim() || body.note.length > 2000) return json(res,400,{ok:false});
       const row = await db.one("UPDATE privacy_requests SET status=$1,review_note=$2,reviewed_by=$3,reviewed_at=$4 WHERE id=$5 RETURNING id",[body.status,body.note,me.username,now(),privacyReview[1]]);
+      if (row) await logEvent(db, { username: me.username, type: "privacy.request_reviewed", detail: `#${row.id} ${body.status}`, now: now() });
       return json(res,row?200:404,{ok:!!row});
+    }
+    // Right of access / portability: a person downloads their own data; a supervisor
+    // can produce the export for a named account while handling a request.
+    if (path === "/api/privacy/export" && req.method === "GET") {
+      const target = url.searchParams.get("username");
+      if (target && target !== me.username && !isSupervisor(me)) return json(res,403,{ok:false});
+      const username = target || me.username;
+      await logEvent(db, { username: me.username, type: "privacy.export", detail: username, now: now() });
+      return send(res, 200, JSON.stringify(await exportUserData(db, username, now()), null, 2), {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="takatak-donnees-${username}.json"`,
+        "cache-control": "no-store",
+      });
     }
     if (path === "/api/privacy/requests" && req.method === "GET") {
       return json(res,200,{ok:true,requests:await db.many("SELECT id,kind,created_at,status FROM privacy_requests WHERE username=$1 ORDER BY id DESC",[me.username])});
@@ -276,7 +298,8 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         await c.query("SELECT pg_advisory_xact_lock(7401202614)");
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
         const scoped = {...c, tx: (fn) => fn(c)};
-        await c.query("UPDATE recording_consent SET camera=false,screen=false,updated_at=$2 WHERE session_hash=$1",[me.idHash,now()]);
+        const ended = await c.query("UPDATE recording_consent SET camera=false,screen=false,updated_at=$2 WHERE session_hash=$1 AND (camera OR screen)",[me.idHash,now()]);
+        if (ended.rowCount) await logConsent(c, { username: me.username, camera: false, screen: false, reason: "logout", now: now() });
         for (const row of await c.many("SELECT screen FROM locks WHERE session_hash=$1",[me.idHash])) {
           await releaseScreen(scoped,config,me,row.screen,{now:now()});
           closeTunnels(row.screen);
@@ -301,7 +324,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
           // Screen helpers reuse this transaction rather than borrowing another connection.
           const scoped = {...c, tx: (fn) => fn(c)};
-          const consent = await c.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+          const consent = await c.one("SELECT camera,screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-09'",[me.idHash]);
           if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) {
             return {ok:false,status:403,message:"Recording consent required."};
           }
@@ -348,13 +371,13 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     }
 
     if (req.method === "POST" && path === "/api/camera") {
-      const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'", [me.idHash]);
+      const consent = await db.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-09'", [me.idHash]);
       if (consent?.camera !== true) return json(res,403,{ok:false,message:"Camera consent required."});
       const chunk = await readBody(req, MAX_CHUNK_BYTES);
       const result = await db.tx(async (c) => {
         await c.query("SELECT pg_advisory_xact_lock(7401202614)");
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7401202613))", [me.idHash]);
-        const currentConsent = await c.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-07'",[me.idHash]);
+        const currentConsent = await c.one("SELECT camera FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-09'",[me.idHash]);
         if (currentConsent?.camera !== true) return {ok:false,status:403,message:"Camera consent withdrawn."};
         return appendCameraChunk(c, config.recordingsDir, me, chunk, now());
       });
@@ -465,7 +488,25 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
     }).finally(()=>{revocationRunning=false;});
   },500);
   revocationTimer.unref();
-  server.on("close", () => {clearInterval(timer);clearInterval(revocationTimer);});
+  // Screen recording permission: a lease of at most 5 s per screen, renewed only while
+  // PostgreSQL shows a live session, a held screen and current consent. The recorder
+  // inside each screen container records only while its lease is valid (fail closed).
+  let leaseRunning = false;
+  const refreshLeases = async () => {
+    if (leaseRunning) return;
+    leaseRunning = true;
+    try {
+      for (let screen = 1; screen <= config.screenCount; screen += 1) {
+        await refreshRecordingLease(db, config, screen, now).catch((error) => console.error("[control-room] recording lease:", error.message));
+      }
+    } finally {
+      leaseRunning = false;
+    }
+  };
+  const leaseTimer = setInterval(refreshLeases, 2000);
+  leaseTimer.unref();
+  server.on("close", () => {clearInterval(timer);clearInterval(revocationTimer);clearInterval(leaseTimer);});
+  server.refreshLeases = refreshLeases;
   server.sweep = sweep;
   return server;
 }

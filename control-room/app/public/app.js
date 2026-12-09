@@ -60,6 +60,7 @@ const ids = () => state.screens.map((s) => screenId(s.screen));
 const infoOf = (id) => state.screens.find((s) => screenId(s.screen) === id);
 
 // ---------- camera: required, every session is recorded ----------
+const POLICY_VERSION = "2026-12-09";
 let activeStream, activeRecorder;
 async function startCamera() {
   if (activeStream) return;
@@ -90,7 +91,7 @@ async function startCamera() {
     recState.textContent = "Caméra prête…";
   } catch {
     recState.textContent = "Caméra refusée";
-    if (state.me?.cameraRequired) showBanner("Autorisez la caméra pour travailler : chaque session est enregistrée (écran et caméra).");
+    if (state.me?.cameraRequired) showBanner("Votre navigateur a bloqué la caméra. Autorisez-la pour utiliser les écrans partagés.");
   }
 }
 
@@ -400,71 +401,35 @@ async function main() {
   });
 
   await refresh();
-  const panel = document.createElement("section");
-  panel.innerHTML = '<h2>Consentement / Consent / Consentimiento</h2><p><a href="/privacy">Politique / Policy / Política</a></p><label><input type="checkbox" id="allow-camera"> Caméra / Camera / Cámara</label> <label><input type="checkbox" id="allow-screen"> Écran / Screen / Pantalla</label> <button id="save-consent">Enregistrer / Save / Guardar</button> <button id="withdraw-consent">Retirer / Withdraw / Retirar</button><p role="status" id="privacy-status"></p><form id="rights-form"><label>Demande / Request / Solicitud <select name="kind"><option value="access">Accès / Access / Acceso</option><option value="correction">Rectification / Correction / Rectificación</option><option value="deletion">Suppression / Deletion / Eliminación</option><option value="withdrawal">Retrait / Withdrawal / Retirada</option><option value="objection">Opposition / Objection / Oposición</option><option value="portability">Portabilité / Portability / Portabilidad</option></select></label><textarea name="detail" maxlength="2000"></textarea><button>Envoyer / Submit / Enviar</button></form>';
-  document.body.prepend(panel);
-  const camera = panel.querySelector("#allow-camera"), screen = panel.querySelector("#allow-screen"), status = panel.querySelector("#privacy-status");
+  // ---------- consent (Law 25): nothing is captured before an explicit choice ----------
+  const panel = document.getElementById("consent-panel");
+  const camera = document.getElementById("allow-camera"), screen = document.getElementById("allow-screen"), status = document.getElementById("privacy-status");
   const stop = () => {
     const stream = activeStream; activeStream = null;
     if (activeRecorder?.state === "recording") activeRecorder.stop();
+    activeRecorder = null;
     stream?.getTracks().forEach(t => t.stop());
+    document.getElementById("camera-preview").srcObject = null;
     state.camera = false;
   };
   const save = async () => {
     if (!camera.checked) stop();
-    const result = await api("POST","/api/consent",{camera:camera.checked,screen:screen.checked,version:"2026-12-07"});
-    status.textContent = result.ok ? "OK" : "Error";
+    const result = await api("POST","/api/consent",{camera:camera.checked,screen:screen.checked,version:POLICY_VERSION});
+    status.textContent = !result.ok ? "Le choix n'a pas pu être enregistré. Réessayez."
+      : camera.checked && screen.checked ? "Choix enregistré. Vous pouvez prendre un écran."
+      : "Choix enregistré. Aucune capture n'est faite. Les écrans partagés restent fermés pour vous.";
     if (result.ok && camera.checked) await startCamera();
+    if (result.ok && camera.checked && screen.checked) panel.hidden = true;
     await refresh();
   };
-  panel.querySelector("#save-consent").onclick = save;
-  panel.querySelector("#withdraw-consent").onclick = async () => { camera.checked = screen.checked = false; await save(); };
-  panel.querySelector("#rights-form").onsubmit = async e => {
-    e.preventDefault();
-    const form = new FormData(e.target);
-    const result = await api("POST","/api/privacy/requests",{kind:form.get("kind"),detail:form.get("detail")});
-    status.textContent = result.ok ? "Request #"+result.data.id : "Error";
-  };
-  if (state.me?.supervisor) {
-    const admin = document.createElement("section");
-    const heading = document.createElement("h2");
-    heading.textContent = "Demandes de confidentialité / Privacy requests / Solicitudes de privacidad";
-    const list = document.createElement("div");
-    const load = document.createElement("button");
-    load.textContent = "Actualiser / Refresh / Actualizar";
-    admin.append(heading, load, list);
-    panel.append(admin);
-    load.onclick = async () => {
-      const result = await api("GET", "/api/admin/privacy/requests");
-      list.replaceChildren();
-      if (!result.ok) { list.textContent = "Error"; return; }
-      for (const request of result.data.requests) {
-        const form = document.createElement("form");
-        const label = document.createElement("p");
-        label.textContent = "#" + request.id + " — " + request.username + " — " + request.kind + " — " + request.detail;
-        const select = document.createElement("select");
-        select.setAttribute("aria-label", "Statut / Status / Estado");
-        for (const value of ["pending","in_review","resolved","rejected"]) select.add(new Option(value,value));
-        select.value = request.status;
-        const note = document.createElement("textarea");
-        note.setAttribute("aria-label", "Justification / Reason / Motivo");
-        note.required = true; note.maxLength = 2000; note.value = request.review_note || "";
-        const submit = document.createElement("button");
-        submit.textContent = "Enregistrer / Save / Guardar";
-        const feedback = document.createElement("p"); feedback.setAttribute("role","status");
-        form.append(label,select,note,submit,feedback);
-        form.onsubmit = async event => {
-          event.preventDefault();
-          const saved = await api("POST","/api/admin/privacy/requests/"+encodeURIComponent(request.id),{status:select.value,note:note.value});
-          feedback.textContent = saved.ok ? "OK" : "Error";
-        };
-        list.append(form);
-      }
-    };
-  }
+  document.getElementById("save-consent").addEventListener("click", save);
+  document.getElementById("withdraw-consent").addEventListener("click", async () => { camera.checked = screen.checked = false; await save(); });
+  document.getElementById("open-consent").addEventListener("click", () => { panel.hidden = !panel.hidden; });
   const consent = await api("GET","/api/consent");
   camera.checked = consent.data.camera === true;
   screen.checked = consent.data.screen === true;
+  panel.hidden = consent.data.camera === true && consent.data.screen === true;
+  if (consent.data.camera === true) startCamera();
 
   document.getElementById("toggle-side").addEventListener("click", () => {
     const side = document.getElementById("side");
