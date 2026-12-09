@@ -108,3 +108,12 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - Reste à Matt avant LIVE : serveur Coolify, domaine, secrets, consentements. Détails : `09_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-08 14:45 EST — État réel revérifié (Taktak)
+
+- PR #4 fusionnée le 6 déc. (`4d4d169`) par `takatakca`. `main` = `aa062e0`, CI verte.
+- Rien n'est en ligne. Serveur Coolify, domaine, secrets et consentements écrits : aucune trace dans le dépôt ni dans Drive.
+- Nouveau bloqueur : issue #5 (Loi 25, non conforme). PR #6 en brouillon (STUDIO-ENGINE), tests Node 43/44, à ne pas fusionner.
+- Courriel « TERMINÉ » non envoyé : le projet n'est pas terminé en ligne. Détails : fin de `09_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
