@@ -117,3 +117,12 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - Courriel « TERMINÉ » non envoyé : le projet n'est pas terminé en ligne. Détails : fin de `09_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-09 10:15 EST — Loi 25 terminée côté code (Taktak)
+
+- AVANT — Issue #5 ouverte, PR #6 en brouillon avec un test en échec. Reprise à sa tête `91a4dc2`.
+- PENDANT — Politique FR/EN, consentement avant toute capture avec preuve datée, canal des droits avec export, enregistreur d'écran sous bail, langues FR/EN/ES, correctifs mobiles. Analyse du concurrent Descript ajoutée.
+- APRÈS — 51/51 et 12/12 ; CI verte sur `0a155e7` ; enregistreur vérifié dans un vrai conteneur ; Chrome en largeur téléphone 24/24 en local.
+- Rien n'est en ligne. Reste à Matt : coordonnées du responsable, durée des archives, relecture juridique, serveur, domaine, secrets, consentements écrits. Courriel de fin impossible (pas de SMTP ici). Détails : `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak

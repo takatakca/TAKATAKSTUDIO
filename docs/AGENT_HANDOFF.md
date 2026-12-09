@@ -128,3 +128,13 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Le courriel « TERMINÉ — TAKATAKSTUDIO » ne part qu'après une vérification en direct sur le vrai domaine.
 
 — Taktak
+
+## 2026-12-09 — Loi 25 (Taktak)
+
+- La branche `taktak/loi25-20261209` contient tout le travail de la PR #6 plus sa finalisation, et les notes de la PR #7. Sa PR remplace les deux.
+- Ne jamais remettre un enregistrement qui démarre sur un simple marqueur de verrou : seul le bail fait foi.
+- Changer le texte de la politique impose de changer `POLICY_VERSION` (les accords donnés pour l'ancienne version cessent de valoir).
+- Vérification navigateur : `control-room/qa/browser_check.py`. À refaire sur le vrai domaine après le déploiement.
+- Prochaine étape : gestes de Matt listés dans `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
