@@ -126,3 +126,9 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - Rien n'est en ligne. Reste à Matt : coordonnées du responsable, durée des archives, relecture juridique, serveur, domaine, secrets, consentements écrits. Courriel de fin impossible (pas de SMTP ici). Détails : `13_LOI25_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-09 19:10 EST — Revérification (Taktak)
+
+Rien n'a bougé depuis le matin : PR #8 ouverte, verte, non fusionnée ; aucune consigne nouvelle dans Drive ; aucun des éléments attendus de Matt n'est arrivé. Aucun code modifié. Courriel de fin impossible (pas de SMTP). Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak

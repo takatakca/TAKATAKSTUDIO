@@ -63,3 +63,18 @@ Demandé par SMTP seulement. **Impossible depuis cette session** : aucun serveur
 Aucun secret saisi, aucun déploiement, aucun SMS, aucun achat. Aucun WordPress, aucun MongoDB.
 
 — Taktak
+
+---
+
+## Revérification du 2026-12-09, 19:10 America/Toronto (Taktak)
+
+Relu en direct : dépôt GitHub (PR, issue, commentaires, branches, `main`) et dossier Drive du projet, plus le fichier principal d'hébergement Coolify dans Drive.
+
+- **Rien n'a bougé depuis 10:30.** `main` = `aa062e0`, CI verte.
+- **PR #8** : ouverte, fusionnable, CI verte, **non fusionnée**. Aucune relecture, aucun nouveau commentaire. PR #6 (brouillon) et #7 toujours ouvertes ; issue #5 ouverte.
+- **Drive** : aucune nouvelle consigne de Matt pour TAKATAKSTUDIO. Le fichier d'hébergement (modifié aujourd'hui) ne mentionne ni TAKATAKSTUDIO ni la Salle de contrôle.
+- **Toujours absents** : coordonnées du responsable, durée de conservation des archives, relecture de la politique, choix du serveur et du domaine, secrets, consentement écrit des 3 personnes.
+- **Rien de nouveau n'était faisable** sans ces éléments. Aucun code modifié dans cette passe.
+- **Courriel « TERMINÉ — TAKATAKSTUDIO »** : toujours impossible. Accès manquant précis : un serveur SMTP et ses identifiants (hôte, port, compte, mot de passe) ; cette session n'en a aucun.
+
+— Taktak
