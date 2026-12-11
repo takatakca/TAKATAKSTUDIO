@@ -78,3 +78,29 @@ Relu en direct : dépôt GitHub (PR, issue, commentaires, branches, `main`) et d
 - **Courriel « TERMINÉ — TAKATAKSTUDIO »** : toujours impossible. Accès manquant précis : un serveur SMTP et ses identifiants (hôte, port, compte, mot de passe) ; cette session n'en a aucun.
 
 — Taktak
+
+---
+
+## Passe du 2026-12-11, 01:17 → 02:30 America/Toronto (Taktak)
+
+### AVANT — relu en direct
+
+- Rien n'a bougé côté Matt depuis le 9 déc. : PR #8 ouverte et non fusionnée, `main` = `aa062e0`, aucune consigne nouvelle dans le dossier Drive, aucun des éléments attendus (coordonnées, durée, serveur, domaine, secrets, consentements).
+- Il restait deux gestes manuels annoncés par la politique, et aucune marche à suivre de déploiement.
+
+### PENDANT — fait
+
+- **Suppression après une demande acceptée** : nouvelle commande `node bin/admin.mjs erase <compte> --confirm <compte> [--request <nº>]`. Elle supprime le compte, les sessions, les notes, les consentements et les enregistrements de la personne sur le serveur, retire son nom du journal, garde la demande traitée comme preuve (sans le nom), et imprime les deux commandes pour l'archive Drive.
+- **Destruction des archives à l'échéance** : l'archiveur supprime définitivement de Drive les enregistrements et sauvegardes plus vieux que `ARCHIVE_RETENTION_MONTHS`. Sans cette variable, il ne supprime rien.
+- **Vérification du vrai domaine prête** : `control-room/qa/live_check.py` (29 contrôles publics, sans connexion ni envoi).
+- **Marche à suivre** : `control-room/DEPLOY.md` et `docs/OWNER_ACTIONS.md` (gestes O-01 à O-10 pour Matt, C-01 à C-04 pour l'agent).
+
+### APRÈS — vérifié
+
+Voir le tableau à la fin de cette section (rempli après la CI).
+
+### Toujours bloqué
+
+Le LIVE dépend uniquement des gestes O-01 à O-10 de `docs/OWNER_ACTIONS.md`. Accès manquant côté agent : aucun accès à Coolify (ni interface ni API) et aucun secret. Aucun courriel envoyé (consigne de cette passe).
+
+— Taktak

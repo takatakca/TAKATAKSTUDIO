@@ -190,3 +190,61 @@ test("screen recording lease follows consent end to end: issued while held with 
     t.app.close();
   }
 });
+
+test("deletion request: erase removes the account, its notes, sessions, consent and recordings; the journal keeps no name; others are untouched", async () => {
+  const { eraseAccount } = await import("../lib/erasure.mjs");
+  const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const t = await start();
+  try {
+    const sheroz = await t.login("sheroz", "+15145550100");
+    const abdullah = await t.login("abdullah", "+15145550101");
+    const post = (path, body, headers) => fetch(t.base + path, { method: "POST", headers, body: JSON.stringify(body) });
+    for (const who of [sheroz, abdullah]) {
+      await post("/api/consent", { camera: true, screen: true, version: POLICY_VERSION }, who);
+      await fetch(`${t.base}/api/camera`, { method: "POST", headers: { ...who, "content-type": "application/octet-stream" }, body: Buffer.from("video") });
+      await post("/api/notes", { text: "note" }, who);
+    }
+    assert.equal((await post("/api/screens/1/take", {}, sheroz)).status, 200);
+    const request = await (await post("/api/privacy/requests", { kind: "deletion", detail: "Supprimez tout, mon cell est le 514 555 0100" }, sheroz)).json();
+    // Screen recordings as the recorder names them.
+    const day = join(t.config.recordingsDir, "screens", "s01", "2026-12-10");
+    mkdirSync(day, { recursive: true });
+    writeFileSync(join(day, "10-00-00_sheroz.mp4"), "x");
+    writeFileSync(join(day, "11-00-00_abdullah.mp4"), "y");
+
+    await assert.rejects(eraseAccount(t.db, t.config, "nobody"), /Unknown account/);
+    const result = await eraseAccount(t.db, t.config, "sheroz", { requestId: request.id });
+    assert.equal(result.notes, 1);
+    assert.equal(result.recordingFilesDeleted, 2, "one camera file and one screen file");
+    assert.deepEqual(result.driveArchive, { webcamFolder: "webcam/sheroz", screenFilePattern: "screens/**/*_sheroz.mp4" });
+
+    const everything = JSON.stringify({
+      users: await t.db.many("SELECT * FROM users"),
+      sessions: await t.db.many("SELECT * FROM sessions"),
+      notes: await t.db.many("SELECT * FROM notes"),
+      consent: await t.db.many("SELECT * FROM recording_consent"),
+      camera: await t.db.many("SELECT * FROM camera"),
+      events: await t.db.many("SELECT * FROM events"),
+      requests: await t.db.many("SELECT * FROM privacy_requests"),
+      locks: await t.db.many("SELECT * FROM locks"),
+    });
+    assert.doesNotMatch(everything, /sheroz|5145550100|514 555 0100/, "no trace of the name, phone or request text in the database");
+    assert.equal(existsSync(join(t.config.recordingsDir, "webcam", "sheroz")), false);
+    assert.equal(existsSync(join(day, "10-00-00_sheroz.mp4")), false);
+    assert.equal(existsSync(join(day, "11-00-00_abdullah.mp4")), true, "another person's recording stays");
+    assert.equal(existsSync(join(t.config.recordingsDir, "webcam", "abdullah")), true);
+
+    const kept = await t.db.one("SELECT username, status, review_note FROM privacy_requests WHERE id = $1", [request.id]);
+    assert.match(kept.username, /^supprime-[a-f0-9]{10}$/);
+    assert.equal(kept.status, "resolved", "the handled request stays as proof, without the name");
+    assert.equal((await t.db.one("SELECT count(*)::int AS n FROM events WHERE type = 'privacy.account_erased'")).n, 1);
+    assert.equal((await fetch(`${t.base}/api/me`, { headers: sheroz })).status, 401, "the erased person is signed out");
+    assert.equal((await fetch(`${t.base}/api/me`, { headers: abdullah })).status, 200);
+    assert.equal((await t.db.one("SELECT count(*)::int AS n FROM notes WHERE username = 'abdullah'")).n, 1);
+    const screen1 = await t.db.one("SELECT username FROM locks WHERE screen = 1");
+    assert.equal(screen1.username, null, "the screen the erased person held is free");
+    await assert.rejects(eraseAccount(t.db, t.config, "sheroz"), /holds no data/);
+  } finally {
+    t.app.close();
+  }
+});

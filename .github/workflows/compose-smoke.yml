@@ -87,6 +87,37 @@ jobs:
           docker compose exec -T control-db-backup sh -c "gunzip -c $f | psql -q -d restore_check" >/dev/null
           docker compose exec -T control-db psql -U control -d restore_check -tAc "SELECT username FROM users" | grep -qx abdullah
           echo "restore ok"
+      - name: Deletion request (Law 25) — erase an account with the real admin command
+        run: |
+          docker compose exec -T control-room node bin/admin.mjs erase abdullah 2>&1 | grep -q "Nothing erased"
+          docker compose exec -T control-room node bin/admin.mjs erase abdullah --confirm abdullah | tee /tmp/erase.txt
+          grep -q "rclone purge" /tmp/erase.txt
+          docker compose exec -T control-room node bin/admin.mjs status | grep -q "abdullah  not prepared"
+          test "$(docker compose exec -T control-db psql -U control -d control_room -tAc "SELECT count(*) FROM events WHERE username = 'abdullah' OR detail LIKE '%abdullah%'")" = 0
+      - name: Archiver — moves old recordings, destroys archives past the retention, keeps the rest
+        run: |
+          set -eu
+          w=$(mktemp -d); mkdir -p $w/rec/screens/s01/old $w/rec/webcam/a/new $w/arch/screens/s01/ancient $w/arch/webcam/a/recentarchive $w/arch/other
+          echo a > $w/rec/screens/s01/old/old.mp4;        touch -d "40 days ago"  $w/rec/screens/s01/old/old.mp4
+          echo b > $w/rec/webcam/a/new/new.webm
+          echo c > $w/arch/screens/s01/ancient/gone.mp4;  touch -d "400 days ago" $w/arch/screens/s01/ancient/gone.mp4
+          echo d > $w/arch/webcam/a/recentarchive/keep.webm; touch -d "100 days ago" $w/arch/webcam/a/recentarchive/keep.webm
+          echo e > $w/arch/other/not-ours.txt;            touch -d "900 days ago" $w/arch/other/not-ours.txt
+          chmod -R a+rwX $w
+          run() { docker run --rm -d --name archiver-ci -e RETENTION_DAYS=30 -e ARCHIVE_INTERVAL_SECONDS=3600 -e RCLONE_CONFIG_CITEST_TYPE=alias -e RCLONE_CONFIG_CITEST_REMOTE=/arch -e ARCHIVE_REMOTE=citest: "$@" -v $w/rec:/recordings -v $w/arch:/arch -v "$PWD/archiver/archive.sh:/archive.sh:ro" --entrypoint /bin/sh "$(grep -m1 -o 'rclone/rclone:[^ ]*' docker-compose.yml)" /archive.sh; sleep 12; docker logs archiver-ci; docker rm -f archiver-ci >/dev/null; }
+          # 1) no retention configured: the old recording is archived, nothing in the archive is deleted
+          run
+          test ! -e $w/rec/screens/s01/old/old.mp4 && test -e $w/arch/screens/s01/old/old.mp4
+          test -e $w/rec/webcam/a/new/new.webm
+          test -e $w/arch/screens/s01/ancient/gone.mp4
+          # 2) 12 months: only archives past the retention go; files outside our folders are never touched
+          run -e ARCHIVE_RETENTION_MONTHS=12
+          test ! -e $w/arch/screens/s01/ancient/gone.mp4
+          test -e $w/arch/webcam/a/recentarchive/keep.webm
+          test -e $w/arch/screens/s01/old/old.mp4
+          test -e $w/arch/other/not-ours.txt
+          test -e $w/rec/webcam/a/new/new.webm
+          echo "archiver retention ok"
       - name: Pinned image actually used
         run: |
           docker compose images control-db

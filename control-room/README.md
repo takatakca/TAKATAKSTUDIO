@@ -97,7 +97,9 @@ Added for the team:
 - **Rights**: signed-in people file access, correction, deletion, withdrawal, objection and portability requests on `/privacy`, and download their own data (`/api/privacy/export`). Supervisors handle the queue at `/privacy-requests` (a handling note is required) and can export an account's data for a request.
 - **Languages**: FR / EN / ES picker on every page; browser language by default; the choice is remembered.
 - **Trackers**: one essential session cookie; no analytics or advertising script.
-- **Manual duties** (not automated): deleting data after a deletion request, and deleting Drive archives after the retention period.
+- **Deletion request**: once accepted, the owner runs `node bin/admin.mjs erase <account> --confirm <account> [--request <id>]`. It deletes the account, sessions, notes, consent rows and that person's recordings on the server, removes the name from the journal, and prints the two `rclone` commands for the Drive archive (the only manual part).
+- **Archive retention**: the archiver permanently deletes archived recordings and database dumps older than `ARCHIVE_RETENTION_MONTHS` from Drive. Unset: nothing is ever deleted there.
+- **Going live**: `DEPLOY.md` (step by step) and `../docs/OWNER_ACTIONS.md` (who does what). After deployment: `python3 qa/live_check.py https://<domain>`.
 - **Browser check**: `qa/browser_check.py` replays the whole flow in Chrome at phone width (see its header).
 - This is not legal advice: have the policy reviewed by the privacy officer and a Québec privacy adviser.
 
@@ -112,7 +114,7 @@ Added for the team:
 
 ```sh
 # Tests use a real PostgreSQL (each test gets its own schema, dropped at the end):
-cd control-room/app && TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/control_room_test npm test   # 51 tests
+cd control-room/app && TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/control_room_test npm test   # 52 tests
 cd control-room
 printf 'SCREEN_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPUBLIC_ORIGIN=http://127.0.0.1:8080\nPRIVACY_OFFICER_CONTACT=local-test@example.test\nARCHIVE_RETENTION_MONTHS=12\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/cr.env
 docker compose --env-file /tmp/cr.env -f docker-compose.yml -f docker-compose.dev.yml up -d --build

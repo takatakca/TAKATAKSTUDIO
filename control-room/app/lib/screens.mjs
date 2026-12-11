@@ -20,7 +20,7 @@ function writeMarker(recordingsDir, screen, username) {
   writeFileSync(markerPath(recordingsDir, screen), `${username}\n`);
 }
 
-function removeMarker(recordingsDir, screen) {
+export function removeMarker(recordingsDir, screen) {
   revokeLease(recordingsDir, screen);
   rmSync(markerPath(recordingsDir, screen), { force: true });
 }
