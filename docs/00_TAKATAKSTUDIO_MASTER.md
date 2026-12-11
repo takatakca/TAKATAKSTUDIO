@@ -132,3 +132,12 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 Rien n'a bougé depuis le matin : PR #8 ouverte, verte, non fusionnée ; aucune consigne nouvelle dans Drive ; aucun des éléments attendus de Matt n'est arrivé. Aucun code modifié. Courriel de fin impossible (pas de SMTP). Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-11 — Gestes manuels automatisés, marche à suivre de mise en ligne (Taktak)
+
+- AVANT — Rien de nouveau de Matt depuis le 9 déc. Deux gestes de la politique restaient manuels ; aucune marche à suivre de déploiement.
+- PENDANT — Commande `erase` (suppression d'un compte après une demande acceptée). Destruction automatique des archives Drive après `ARCHIVE_RETENTION_MONTHS`. `qa/live_check.py` pour le vrai domaine. `control-room/DEPLOY.md` et `docs/OWNER_ACTIONS.md`.
+- APRÈS — 52/52 et 12/12 ; CI verte sur `199e53d` (Engine 48727847433, Compose smoke 48727847452), avec la vraie commande `erase` et le vrai archiveur rclone ; contrôles navigateur 24/24 et 29/29 en local.
+- 17:34 — Revérification : rien n'a bougé ; PR #8 toujours ouverte, non fusionnée. Le LIVE attend O-01 à O-10 de `OWNER_ACTIONS.md`. Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak

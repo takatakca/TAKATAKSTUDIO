@@ -138,3 +138,12 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Prochaine étape : gestes de Matt listés dans `13_LOI25_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-11 — Point de reprise (Taktak)
+
+- Tête de la PR #8 : voir le dernier commit de `taktak/loi25-20261209`. Tout y est : Loi 25, commande `erase`, rétention des archives, `DEPLOY.md`, `OWNER_ACTIONS.md`.
+- Côté code, il ne reste rien à faire sans Matt. Ne pas inventer de travail : relire `docs/OWNER_ACTIONS.md` et vérifier si un geste O-xx a été fait.
+- Dès qu'un domaine existe : `python3 control-room/qa/live_check.py https://<domaine>`, puis le parcours connecté à la main.
+- Ne pas fusionner la PR #8, ne saisir aucun secret, ne rien déployer ni envoyer sans le oui de Matt pour ce geste précis.
+
+— Taktak

@@ -97,10 +97,37 @@ Relu en direct : dépôt GitHub (PR, issue, commentaires, branches, `main`) et d
 
 ### APRÈS — vérifié
 
-Voir le tableau à la fin de cette section (rempli après la CI).
+| Vérification | Résultat |
+|---|---|
+| Tests Salle de contrôle sur PostgreSQL 16 | **52/52** (dont la suppression : plus aucune trace du nom, du téléphone ni du texte de la demande ; les données des autres comptes intactes) |
+| Tests moteur | 12/12 |
+| CI GitHub, commit `199e53d` | **Verte** : Engine tests 48727847433, Compose smoke 48727847452 (push), et CI de la PR #8 |
+| Vraie commande `erase` dans la pile de production (CI) | Refus sans `--confirm` ; suppression avec ; compte « not prepared » ensuite ; 0 ligne du journal au nom du compte |
+| Vrai archiveur rclone (CI, dossier local à la place de Drive) | Sans durée : l'ancien enregistrement est archivé, rien n'est détruit. Avec 12 mois : seule l'archive de 400 jours est détruite ; celle de 100 jours, les fichiers récents et un fichier étranger restent |
+| `live_check.py` contre l'app locale | 29/29 |
+| `browser_check.py` (Chrome 390 px) rejoué après les changements | 24/24 |
+| Commande `erase` réelle en local après ce parcours | 1 fichier caméra avant, 0 après |
+
+Non vérifié : la destruction d'archives sur le vrai Google Drive (aucun jeton rclone ici) ; `live_check.py` sur un vrai domaine (il n'y en a pas).
 
 ### Toujours bloqué
 
 Le LIVE dépend uniquement des gestes O-01 à O-10 de `docs/OWNER_ACTIONS.md`. Accès manquant côté agent : aucun accès à Coolify (ni interface ni API) et aucun secret. Aucun courriel envoyé (consigne de cette passe).
+
+— Taktak
+
+---
+
+## Revérification du 2026-12-11, 17:34 America/Toronto (Taktak)
+
+La passe de la nuit s'était arrêtée sur une limite d'utilisation, après le push de `199e53d` et avant la fin des notes. Reprise au même point, sans rien refaire.
+
+- **Relu en direct** : PR, issue, commentaires, relectures, branches et `main` sur GitHub ; dossier Drive du projet.
+- **Rien n'a bougé côté Matt.** `main` = `aa062e0`, CI verte. PR #8 ouverte, fusionnable, CI verte sur `199e53d`, **non fusionnée**, sans relecture ni commentaire. PR #6 (brouillon) et #7 ouvertes ; issue #5 ouverte.
+- **Drive** : aucune consigne nouvelle pour TAKATAKSTUDIO. Le seul fichier modifié du dossier depuis le 9 déc. est une note du projet takatak-v1 (Social Manager), sans lien avec ce dépôt.
+- **Fait dans cette reprise** : le tableau « vérifié » ci-dessus, complété à partir des journaux de CI relus aujourd'hui ; description de la PR #8 mise à jour ; note Drive de la passe du 11 déc. Aucun code modifié.
+- **Rien d'autre n'est faisable sans Matt.** La suite est la liste O-01 à O-10 de `docs/OWNER_ACTIONS.md`.
+
+Aucune fusion, aucun secret saisi, aucun déploiement, aucun envoi, aucun courriel, aucun achat.
 
 — Taktak
