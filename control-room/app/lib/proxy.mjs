@@ -72,16 +72,22 @@ export function proxyHttp(req, res, config, screen) {
     },
     (upstreamRes) => {
       // www-authenticate is dropped: the browser is never asked for the screen password.
+      if (res.destroyed) { upstreamRes.destroy(); return; }
       res.writeHead(upstreamRes.statusCode ?? 502, rewriteHeaders(upstreamRes.headers));
       upstreamRes.pipe(res);
     },
   );
   upstream.on("timeout", () => upstream.destroy(new Error("upstream_timeout")));
   upstream.on("error", () => {
+    if (res.destroyed) return;
     if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
     res.end("Screen unavailable.");
   });
+  const close = () => { upstream.destroy(); res.destroy(); };
+  res.once("close", () => upstream.destroy());
+  req.once("aborted", close);
   req.pipe(upstream);
+  return close;
 }
 
 /** Forwards an authorized WebSocket upgrade as a raw TCP tunnel. */

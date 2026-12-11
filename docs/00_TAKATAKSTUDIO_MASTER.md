@@ -108,3 +108,36 @@ Saved source: V1 `48d028a245b88a0400c4f9dde4412dc07b675b67` (draft #256); Academ
 - Reste à Matt avant LIVE : serveur Coolify, domaine, secrets, consentements. Détails : `09_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-08 14:45 EST — État réel revérifié (Taktak)
+
+- PR #4 fusionnée le 6 déc. (`4d4d169`) par `takatakca`. `main` = `aa062e0`, CI verte.
+- Rien n'est en ligne. Serveur Coolify, domaine, secrets et consentements écrits : aucune trace dans le dépôt ni dans Drive.
+- Nouveau bloqueur : issue #5 (Loi 25, non conforme). PR #6 en brouillon (STUDIO-ENGINE), tests Node 43/44, à ne pas fusionner.
+- Courriel « TERMINÉ » non envoyé : le projet n'est pas terminé en ligne. Détails : fin de `09_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
+
+## 2026-12-09 10:15 EST — Loi 25 terminée côté code (Taktak)
+
+- AVANT — Issue #5 ouverte, PR #6 en brouillon avec un test en échec. Reprise à sa tête `91a4dc2`.
+- PENDANT — Politique FR/EN, consentement avant toute capture avec preuve datée, canal des droits avec export, enregistreur d'écran sous bail, langues FR/EN/ES, correctifs mobiles. Analyse du concurrent Descript ajoutée.
+- APRÈS — 51/51 et 12/12 ; CI verte sur `0a155e7` ; enregistreur vérifié dans un vrai conteneur ; Chrome en largeur téléphone 24/24 en local.
+- Rien n'est en ligne. Reste à Matt : coordonnées du responsable, durée des archives, relecture juridique, serveur, domaine, secrets, consentements écrits. Courriel de fin impossible (pas de SMTP ici). Détails : `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
+
+## 2026-12-09 19:10 EST — Revérification (Taktak)
+
+Rien n'a bougé depuis le matin : PR #8 ouverte, verte, non fusionnée ; aucune consigne nouvelle dans Drive ; aucun des éléments attendus de Matt n'est arrivé. Aucun code modifié. Courriel de fin impossible (pas de SMTP). Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
+
+## 2026-12-11 — Gestes manuels automatisés, marche à suivre de mise en ligne (Taktak)
+
+- AVANT — Rien de nouveau de Matt depuis le 9 déc. Deux gestes de la politique restaient manuels ; aucune marche à suivre de déploiement.
+- PENDANT — Commande `erase` (suppression d'un compte après une demande acceptée). Destruction automatique des archives Drive après `ARCHIVE_RETENTION_MONTHS`. `qa/live_check.py` pour le vrai domaine. `control-room/DEPLOY.md` et `docs/OWNER_ACTIONS.md`.
+- APRÈS — 52/52 et 12/12 ; CI verte sur `199e53d` (Engine 48727847433, Compose smoke 48727847452), avec la vraie commande `erase` et le vrai archiveur rclone ; contrôles navigateur 24/24 et 29/29 en local.
+- 17:34 — Revérification : rien n'a bougé ; PR #8 toujours ouverte, non fusionnée. Le LIVE attend O-01 à O-10 de `OWNER_ACTIONS.md`. Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak

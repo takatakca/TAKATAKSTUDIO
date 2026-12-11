@@ -56,7 +56,7 @@ test("migrations: versioned, idempotent, safe when two app containers start toge
   const ctx = await setup();
   await Promise.all([migrate(ctx.db), migrate(ctx.db), migrate(ctx.db)]);
   const versions = await ctx.db.many("SELECT version FROM schema_migrations ORDER BY version");
-  assert.deepEqual(versions.map((v) => v.version), [SCHEMA_VERSION]);
+  assert.deepEqual(versions.map((v) => v.version), Array.from({ length: SCHEMA_VERSION }, (_, i) => i + 1));
   const columns = await ctx.db.many(
     "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sessions' ORDER BY ordinal_position",
   );
@@ -139,4 +139,15 @@ test("health check answers only when PostgreSQL answers", async () => {
 
 test("openDb refuses to start without DATABASE_URL", async () => {
   await assert.rejects(openDb(""), /DATABASE_URL is required/);
+});
+
+// ---------------------------------------------------------------- Law 25 (Taktak, 2026-12-09)
+test("Law 25 configuration: production refuses to start without the privacy officer's contact and the archive retention", () => {
+  const base = { NODE_ENV: "production", SMS_MODE: "twilio", TWILIO_ACCOUNT_SID: "AC", TWILIO_AUTH_TOKEN: "t", TWILIO_VERIFY_SERVICE_SID: "VA", DATABASE_URL: "postgres://a:b@db:5432/c", PUBLIC_ORIGIN: "https://x.example", SCREEN_PASSWORD: "x".repeat(20) };
+  const missing = loadConfig(base).problems;
+  assert.ok(missing.some((p) => /PRIVACY_OFFICER_CONTACT/.test(p)));
+  assert.ok(missing.some((p) => /ARCHIVE_RETENTION_MONTHS/.test(p)));
+  const ok = loadConfig({ ...base, PRIVACY_OFFICER_CONTACT: "privacy@example.test", ARCHIVE_RETENTION_MONTHS: "12" });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.config.privacyOfficerName, "Pierre Lévesque");
 });

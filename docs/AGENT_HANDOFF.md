@@ -119,3 +119,31 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Le LIVE attend uniquement les gestes de Matt listés dans `09_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-08 — État réel (Taktak)
+
+- PR #3 et #4 sont fusionnées. Ne pas les rejouer.
+- La PR #6 (issue #5, Loi 25) appartient à STUDIO-ENGINE : brouillon, un test Node en échec. Ne pas la fusionner tant que son auteur ne l'a pas levée du brouillon et que la CI n'est pas verte.
+- Le LIVE attend deux choses : la conformité Loi 25 (issue #5) et les gestes de Matt (serveur Coolify, domaine, secrets, consentements écrits).
+- Le courriel « TERMINÉ — TAKATAKSTUDIO » ne part qu'après une vérification en direct sur le vrai domaine.
+
+— Taktak
+
+## 2026-12-09 — Loi 25 (Taktak)
+
+- La branche `taktak/loi25-20261209` contient tout le travail de la PR #6 plus sa finalisation, et les notes de la PR #7. Sa PR remplace les deux.
+- Ne jamais remettre un enregistrement qui démarre sur un simple marqueur de verrou : seul le bail fait foi.
+- Changer le texte de la politique impose de changer `POLICY_VERSION` (les accords donnés pour l'ancienne version cessent de valoir).
+- Vérification navigateur : `control-room/qa/browser_check.py`. À refaire sur le vrai domaine après le déploiement.
+- Prochaine étape : gestes de Matt listés dans `13_LOI25_FINALISATION_CHECKPOINT.md`.
+
+— Taktak
+
+## 2026-12-11 — Point de reprise (Taktak)
+
+- Tête de la PR #8 : voir le dernier commit de `taktak/loi25-20261209`. Tout y est : Loi 25, commande `erase`, rétention des archives, `DEPLOY.md`, `OWNER_ACTIONS.md`.
+- Côté code, il ne reste rien à faire sans Matt. Ne pas inventer de travail : relire `docs/OWNER_ACTIONS.md` et vérifier si un geste O-xx a été fait.
+- Dès qu'un domaine existe : `python3 control-room/qa/live_check.py https://<domaine>`, puis le parcours connecté à la main.
+- Ne pas fusionner la PR #8, ne saisir aucun secret, ne rien déployer ni envoyer sans le oui de Matt pour ce geste précis.
+
+— Taktak
