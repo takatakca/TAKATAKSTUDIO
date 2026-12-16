@@ -147,3 +147,13 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Ne pas fusionner la PR #8, ne saisir aucun secret, ne rien déployer ni envoyer sans le oui de Matt pour ce geste précis.
 
 — Taktak
+
+## 2026-12-16 — Point de reprise (Taktak — Claude)
+
+- La branche `taktak/succession-fallback-20261214` est fusionnée dans `taktak/loi25-20261209` : la PR #8 contient tout. Ne plus écrire sur la branche de relève.
+- PR #6 et #7 fermées sans fusion le 16 déc. par `takatakca`. Seule la PR #8 est ouverte.
+- Ajouté le 16 déc. : `X-Robots-Tag: noindex` partout sauf `/privacy` ; test de cohérence de la version de la politique.
+- Après le déploiement : `live_check.py` (31) puis `live_extra_check.py` (26) sur le vrai domaine, puis le parcours connecté à la main.
+- Toujours rien à faire sans Matt au-delà de ça : voir `docs/OWNER_ACTIONS.md`.
+
+— Taktak

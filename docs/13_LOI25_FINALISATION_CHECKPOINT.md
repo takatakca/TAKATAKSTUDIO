@@ -131,3 +131,42 @@ La passe de la nuit s'était arrêtée sur une limite d'utilisation, après le p
 Aucune fusion, aucun secret saisi, aucun déploiement, aucun envoi, aucun courriel, aucun achat.
 
 — Taktak
+
+---
+
+## Passe du 2026-12-16, 11:20 America/Toronto (Taktak — Claude)
+
+### AVANT — relu en direct (GitHub + Drive)
+
+- `main` = `aa062e0`, CI verte. PR #8 ouverte, fusionnable, **non fusionnée**, tête `0497bd7`, CI verte, aucune relecture.
+- **Nouveau depuis le 11 déc.** :
+  - 14 déc. — une relève ChatGPT / Taktak a revérifié la PR #8 sans la modifier. Elle a ajouté, sur la branche séparée `taktak/succession-fallback-20261214`, deux notes et le script `control-room/qa/live_extra_check.py` (26 contrôles publics en lecture seule). Elle a relevé un manque : rien ne prouvait que `/login` et `/setup` étaient exclus des moteurs de recherche.
+  - 16 déc. — le compte `takatakca` a fermé sans fusion les PR #6 et #7, remplacées par la PR #8. Issue #5 toujours ouverte.
+- **Drive** : aucune décision de Matt pour O-01 à O-10. Les ajouts du 14 déc. à la note du 11 déc. sont ceux de la relève ; ils confirment NO-GO LIVE.
+
+### PENDANT — fait
+
+- **Exclusion des moteurs de recherche** : toutes les réponses de l'application portent `X-Robots-Tag: noindex, nofollow, noarchive`. Seule la politique `/privacy`, avis public, reste indexable. Le texte de la politique n'a pas changé : pas de nouvelle version.
+- **Version de la politique** : nouveau test qui exige la même version dans le code du navigateur, sur le serveur et sur la page publiée.
+- **Une seule branche de livraison** : la branche de relève est fusionnée dans `taktak/loi25-20261209` (ses 3 fichiers, auteur conservé). `live_check.py` gagne 2 contrôles sur l'indexation (31 au total).
+- `docs/OWNER_ACTIONS.md` mis à jour (PR #6 et #7 fermées, deux scripts pour C-02).
+
+### APRÈS — vérifié
+
+| Vérification | Résultat |
+|---|---|
+| Tests Salle de contrôle sur PostgreSQL 16 | **54/54** (52 + 2 nouveaux) |
+| `live_check.py` contre l'app locale | 31/31 |
+| `live_extra_check.py` (script de la relève) contre l'app locale | **26/26** — avant ce correctif, ses 2 contrôles d'indexation auraient échoué |
+| `browser_check.py` (Chrome 390 px) rejoué | 24/24 |
+| CI GitHub sur la nouvelle tête | voir la ligne ajoutée au master après la CI |
+
+Non vérifié : tout ce qui demande le vrai domaine (TLS, latence, parcours connecté réel, archives sur le vrai Drive).
+
+### Bloqueurs exacts — inchangés
+
+O-01 à O-10 de `docs/OWNER_ACTIONS.md`. Aucun n'est fait. Accès manquants côté agent : Coolify (interface ou API) et tout secret. Rien n'est en ligne.
+
+Aucune fusion vers `main`, aucun déploiement, aucun secret, aucun courriel, aucun SMS, aucun achat.
+
+— Taktak

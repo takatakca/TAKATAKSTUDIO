@@ -248,3 +248,30 @@ test("deletion request: erase removes the account, its notes, sessions, consent 
     t.app.close();
   }
 });
+
+test("search engines: every page and API answers noindex, except the public privacy policy", async () => {
+  const t = await start();
+  try {
+    for (const path of ["/login", "/setup", "/", "/healthz", "/api/me", "/privacy-requests", "/assets/app.js", "/nothing-here"]) {
+      const response = await fetch(t.base + path, { redirect: "manual" });
+      assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/, `${path} (HTTP ${response.status})`);
+    }
+    const policy = await fetch(`${t.base}/privacy`);
+    assert.equal(policy.headers.get("x-robots-tag"), "index, nofollow");
+  } finally {
+    t.app.close();
+  }
+});
+
+test("policy version: the browser code, the server and the published page all carry the same version", async () => {
+  const appJs = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.equal(/const POLICY_VERSION = "([^"]+)"/.exec(appJs)?.[1], POLICY_VERSION);
+  const t = await start();
+  try {
+    assert.match(await (await fetch(`${t.base}/privacy`)).text(), new RegExp(`Version ${POLICY_VERSION}`));
+    const me = await t.login("sheroz", "+15145550100");
+    assert.equal((await (await fetch(`${t.base}/api/consent`, { headers: me })).json()).version, POLICY_VERSION);
+  } finally {
+    t.app.close();
+  }
+});

@@ -1,6 +1,6 @@
 # TAKATAKSTUDIO — Gestes du propriétaire (Matt) et gestes de l'agent
 
-Mis à jour : 2026-12-11 — Taktak
+Mis à jour : 2026-12-16 — Taktak
 Même principe que le fichier principal d'hébergement dans Drive : Matt fait un geste **O-xx**, le dit à l'agent (« O-03 fait »), et l'agent enchaîne les gestes **C-xx** qui en dépendaient. Aucune valeur secrète n'est écrite ici.
 
 État du jour : **rien n'est en ligne.** Le code est prêt et vérifié (PR #8). Tout ce qui suit attend Matt.
@@ -9,7 +9,7 @@ Même principe que le fichier principal d'hébergement dans Drive : Matt fait un
 
 | Nº | Geste | Détail | Débloque |
 |---|---|---|---|
-| O-01 | Fusionner la PR #8 | https://github.com/takatakca/TAKATAKSTUDIO/pull/8 — elle remplace les PR #6 et #7, à fermer ensuite. | C-01 |
+| O-01 | Fusionner la PR #8 | https://github.com/takatakca/TAKATAKSTUDIO/pull/8 — elle remplace les PR #6 et #7, fermées sans fusion le 16 déc. par le compte takatakca. | C-01 |
 | O-02 | Confirmer le responsable de la vie privée | Pierre Lévesque accepte-t-il ce rôle ? Donner ses coordonnées **professionnelles** (courriel, téléphone ou adresse) à afficher dans la politique. | O-06 |
 | O-03 | Fixer la durée de conservation des archives | Un nombre de mois. Après ce délai, l'archiveur **détruit définitivement** les enregistrements et les sauvegardes archivés dans Google Drive. | O-06 |
 | O-04 | Faire relire la politique | Par le responsable et par un conseiller en vie privée québécois. Texte : `control-room/app/public/privacy.html`. Tout changement de texte se fait par l'agent (nouvelle version de la politique). | O-09 |
@@ -25,7 +25,7 @@ Même principe que le fichier principal d'hébergement dans Drive : Matt fait un
 | Nº | Geste | Attend | État |
 |---|---|---|---|
 | C-01 | Vérifier `main` après la fusion (CI verte), fermer les notes de la PR | O-01 | en attente |
-| C-02 | Vérification publique sur le vrai domaine : `python3 control-room/qa/live_check.py https://<domaine>` (29 contrôles, téléphone et ordinateur, sans connexion ni envoi) | O-08 | prêt, testé en local |
+| C-02 | Vérification publique sur le vrai domaine : `python3 control-room/qa/live_check.py https://<domaine>` (31 contrôles, téléphone et ordinateur) puis `python3 control-room/qa/live_extra_check.py https://<domaine>` (26 contrôles, lecture seule). Sans connexion ni envoi. | O-08 | prêts, testés en local (31/31 et 26/26) |
 | C-03 | Vérification connectée sur le vrai domaine avec un vrai compte (consentement, caméra, écran, droits), puis notes finales GitHub + Drive | O-10 | en attente |
 | C-04 | Mettre à jour le texte de la politique après la relecture (nouvelle version) | O-04 | en attente |
 
@@ -35,5 +35,6 @@ Même principe que le fichier principal d'hébergement dans Drive : Matt fait un
 - Loi 25 : politique FR/EN, consentement avant toute capture avec preuve, enregistreur d'écran sous bail, canal des droits, export de ses données, langues FR/EN/ES (PR #8).
 - Suppression d'un compte après une demande acceptée : `node bin/admin.mjs erase <compte> --confirm <compte>` (PR #8).
 - Destruction automatique des archives Drive après la durée de conservation (PR #8).
+- Pages privées exclues des moteurs de recherche ; seule la politique reste indexable (PR #8, 16 déc.).
 
 — Taktak

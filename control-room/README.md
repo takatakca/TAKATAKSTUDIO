@@ -114,7 +114,7 @@ Added for the team:
 
 ```sh
 # Tests use a real PostgreSQL (each test gets its own schema, dropped at the end):
-cd control-room/app && TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/control_room_test npm test   # 52 tests
+cd control-room/app && TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/control_room_test npm test   # 54 tests
 cd control-room
 printf 'SCREEN_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPUBLIC_ORIGIN=http://127.0.0.1:8080\nPRIVACY_OFFICER_CONTACT=local-test@example.test\nARCHIVE_RETENTION_MONTHS=12\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/cr.env
 docker compose --env-file /tmp/cr.env -f docker-compose.yml -f docker-compose.dev.yml up -d --build

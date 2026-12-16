@@ -69,7 +69,9 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
   }
 
   function send(res, status, body, headers = {}) {
-    res.writeHead(status, { "cache-control": "no-store", ...headers });
+    // A private work tool: search engines are told to index nothing. Only the
+    // privacy policy (a public notice) overrides this. 2026-12-16 — Taktak
+    res.writeHead(status, { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow, noarchive", ...headers });
     res.end(body);
   }
   const json = (res, status, body) => send(res, status, JSON.stringify(body), { "content-type": "application/json; charset=utf-8" });
@@ -110,6 +112,7 @@ export async function createServer({ config, db, sms, now = () => Date.now() }) 
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
       "permissions-policy": "camera=(self), microphone=(self)",
+      ...(name === "privacy.html" ? { "x-robots-tag": "index, nofollow" } : {}),
     });
   }
 
