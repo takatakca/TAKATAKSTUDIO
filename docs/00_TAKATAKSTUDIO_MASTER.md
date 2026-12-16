@@ -141,3 +141,12 @@ Rien n'a bougé depuis le matin : PR #8 ouverte, verte, non fusionnée ; aucune 
 - 17:34 — Revérification : rien n'a bougé ; PR #8 toujours ouverte, non fusionnée. Le LIVE attend O-01 à O-10 de `OWNER_ACTIONS.md`. Détails : fin de `13_LOI25_FINALISATION_CHECKPOINT.md`.
 
 — Taktak
+
+## 2026-12-16 11:20 EST — Revérification et correctif d'indexation (Taktak — Claude)
+
+- AVANT — PR #8 ouverte, non fusionnée. PR #6 et #7 fermées sans fusion ce jour par `takatakca`. Relève ChatGPT du 14 déc. sur une branche séparée (notes + `live_extra_check.py`). Aucune décision de Matt pour O-01 à O-10.
+- PENDANT — `X-Robots-Tag: noindex` sur tout sauf `/privacy` ; test de cohérence de la version de la politique ; branche de relève fusionnée dans la branche de la PR #8.
+- APRÈS — 54/54 sur PostgreSQL ; contrôles locaux 31/31, 26/26 et 24/24. CI verte sur le commit de code `78b05f7` : Engine tests 49845413322 (push) et 49845428451 (PR), Compose smoke 49845413654 (push) et 49845428366 (PR). Ce commit-ci n'ajoute que cette note.
+- Rien n'est en ligne. Bloqueurs inchangés : O-01 à O-10 de `OWNER_ACTIONS.md`.
+
+— Taktak
