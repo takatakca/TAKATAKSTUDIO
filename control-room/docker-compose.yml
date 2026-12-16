@@ -95,6 +95,11 @@ services:
       SCREEN_COUNT: "6"
       SUPERVISORS: ${SUPERVISORS:-takatak}
       CAMERA_REQUIRED: ${CAMERA_REQUIRED:-true}
+      # Law 25: shown in the privacy policy; the app refuses to start without them.
+      PRIVACY_OFFICER_NAME: ${PRIVACY_OFFICER_NAME:-Pierre Lévesque}
+      PRIVACY_OFFICER_CONTACT: ${PRIVACY_OFFICER_CONTACT:?set PRIVACY_OFFICER_CONTACT}
+      ARCHIVE_RETENTION_MONTHS: ${ARCHIVE_RETENTION_MONTHS:?set ARCHIVE_RETENTION_MONTHS}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
     volumes:
       - recordings:/recordings
     expose:
@@ -141,6 +146,7 @@ services:
     environment:
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       ARCHIVE_REMOTE: ${ARCHIVE_REMOTE:-gdrive:TAKATAK-Salle-de-controle}
+      ARCHIVE_RETENTION_MONTHS: ${ARCHIVE_RETENTION_MONTHS:?set ARCHIVE_RETENTION_MONTHS}
       RCLONE_CONFIG_GDRIVE_TYPE: drive
       RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
       RCLONE_CONFIG_GDRIVE_TOKEN: ${GDRIVE_RCLONE_TOKEN:-}

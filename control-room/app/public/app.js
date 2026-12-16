@@ -60,13 +60,21 @@ const ids = () => state.screens.map((s) => screenId(s.screen));
 const infoOf = (id) => state.screens.find((s) => screenId(s.screen) === id);
 
 // ---------- camera: required, every session is recorded ----------
+const POLICY_VERSION = "2026-12-09";
+let activeStream, activeRecorder;
 async function startCamera() {
+  if (activeStream) return;
+  const consent = await api('GET','/api/consent');
+  if (!consent.ok || consent.data.camera !== true) return;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: 10 }, audio: false });
+    activeStream = stream;
     document.getElementById("camera-preview").srcObject = stream;
     const type = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
     const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 300_000 });
+    activeRecorder = recorder;
     recorder.ondataavailable = async (event) => {
+      if (!activeStream) return;
       if (!event.data.size) return;
       const response = await fetch("/api/camera", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: event.data }).catch(() => null);
       state.camera = Boolean(response?.ok);
@@ -83,7 +91,7 @@ async function startCamera() {
     recState.textContent = "Caméra prête…";
   } catch {
     recState.textContent = "Caméra refusée";
-    if (state.me?.cameraRequired) showBanner("Autorisez la caméra pour travailler : chaque session est enregistrée (écran et caméra).");
+    if (state.me?.cameraRequired) showBanner("Votre navigateur a bloqué la caméra. Autorisez-la pour utiliser les écrans partagés.");
   }
 }
 
@@ -393,7 +401,35 @@ async function main() {
   });
 
   await refresh();
-  startCamera();
+  // ---------- consent (Law 25): nothing is captured before an explicit choice ----------
+  const panel = document.getElementById("consent-panel");
+  const camera = document.getElementById("allow-camera"), screen = document.getElementById("allow-screen"), status = document.getElementById("privacy-status");
+  const stop = () => {
+    const stream = activeStream; activeStream = null;
+    if (activeRecorder?.state === "recording") activeRecorder.stop();
+    activeRecorder = null;
+    stream?.getTracks().forEach(t => t.stop());
+    document.getElementById("camera-preview").srcObject = null;
+    state.camera = false;
+  };
+  const save = async () => {
+    if (!camera.checked) stop();
+    const result = await api("POST","/api/consent",{camera:camera.checked,screen:screen.checked,version:POLICY_VERSION});
+    status.textContent = !result.ok ? "Le choix n'a pas pu être enregistré. Réessayez."
+      : camera.checked && screen.checked ? "Choix enregistré. Vous pouvez prendre un écran."
+      : "Choix enregistré. Aucune capture n'est faite. Les écrans partagés restent fermés pour vous.";
+    if (result.ok && camera.checked) await startCamera();
+    if (result.ok && camera.checked && screen.checked) panel.hidden = true;
+    await refresh();
+  };
+  document.getElementById("save-consent").addEventListener("click", save);
+  document.getElementById("withdraw-consent").addEventListener("click", async () => { camera.checked = screen.checked = false; await save(); });
+  document.getElementById("open-consent").addEventListener("click", () => { panel.hidden = !panel.hidden; });
+  const consent = await api("GET","/api/consent");
+  camera.checked = consent.data.camera === true;
+  screen.checked = consent.data.screen === true;
+  panel.hidden = consent.data.camera === true && consent.data.screen === true;
+  if (consent.data.camera === true) startCamera();
 
   document.getElementById("toggle-side").addEventListener("click", () => {
     const side = document.getElementById("side");

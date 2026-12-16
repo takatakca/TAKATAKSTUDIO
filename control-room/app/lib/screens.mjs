@@ -9,6 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { logEvent, tx } from "./db.mjs";
+import { revokeLease } from "./lease-store.mjs";
 
 export function markerPath(recordingsDir, screen) {
   return join(recordingsDir, "control", `screen-${screen}.active`);
@@ -19,7 +20,8 @@ function writeMarker(recordingsDir, screen, username) {
   writeFileSync(markerPath(recordingsDir, screen), `${username}\n`);
 }
 
-function removeMarker(recordingsDir, screen) {
+export function removeMarker(recordingsDir, screen) {
+  revokeLease(recordingsDir, screen);
   rmSync(markerPath(recordingsDir, screen), { force: true });
 }
 
@@ -72,6 +74,7 @@ export async function takeScreen(db, config, me, screen, now = Date.now()) {
       screen,
     ]);
     if (!renewing) {
+      revokeLease(config.recordingsDir, screen);
       writeMarker(config.recordingsDir, screen, me.username);
       await logEvent(c, { username: me.username, screen, type: "screen.taken", now });
     }
@@ -149,6 +152,8 @@ export async function sweepStaleLocks(db, config, now = Date.now()) {
 
 /** The screen a session may reach through the proxy, or null. */
 export async function canUseScreen(db, config, me, screen, now = Date.now()) {
+  const consent = await db.one("SELECT camera, screen FROM recording_consent WHERE session_hash=$1 AND policy_version='2026-12-09'", [me.idHash]);
+  if (consent?.screen !== true || (config.cameraRequired && consent?.camera !== true)) return false;
   const lock = await db.one("SELECT * FROM locks WHERE screen = $1", [screen]);
   return Boolean(lock && !lock.admin_locked && lock.session_hash === me.idHash && isFresh(lock, config.lockTimeoutSeconds, now));
 }

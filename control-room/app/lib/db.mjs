@@ -8,7 +8,7 @@
 
 import { createPool } from "./pg.mjs";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 const MIGRATIONS = [
   // 1 — initial schema (same tables and columns as the former SQLite store).
@@ -80,6 +80,31 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE INDEX IF NOT EXISTS notes_at ON notes(at);
+ `,
+  `
+CREATE TABLE IF NOT EXISTS recording_consent (
+  session_hash TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  policy_version TEXT NOT NULL,
+  camera BOOLEAN NOT NULL DEFAULT FALSE,
+  screen BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS privacy_requests (
+  id BIGSERIAL PRIMARY KEY,
+  username TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('access','correction','deletion','withdrawal')),
+  detail TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+);
+ `,
+  `
+ALTER TABLE privacy_requests DROP CONSTRAINT IF EXISTS privacy_requests_kind_check;
+ALTER TABLE privacy_requests ADD CONSTRAINT privacy_requests_kind_check CHECK (kind IN ('access','correction','deletion','withdrawal','objection','portability'));
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+ALTER TABLE privacy_requests ADD COLUMN IF NOT EXISTS review_note TEXT;
 `,
 ];
 

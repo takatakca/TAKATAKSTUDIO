@@ -33,6 +33,8 @@ jobs:
             echo "TWILIO_ACCOUNT_SID=ACplaceholder"
             echo "TWILIO_AUTH_TOKEN=placeholder"
             echo "TWILIO_VERIFY_SERVICE_SID=VAplaceholder"
+            echo "PRIVACY_OFFICER_CONTACT=ci-privacy@example.test"
+            echo "ARCHIVE_RETENTION_MONTHS=12"
           } > .env
           docker compose config -q
       - name: Build and start database, backup and app (screens built in their own job)
@@ -47,6 +49,22 @@ jobs:
             sleep 2
           done
           docker compose logs control-room; exit 1
+      - name: Full PostgreSQL outage fails health closed and recovers after restart
+        run: |
+          set -eu
+          docker compose stop control-db
+          failed=0
+          for i in $(seq 1 20); do
+            if docker compose exec -T control-room node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"; then sleep 1; else failed=1; break; fi
+            sleep 1
+          done
+          [ "$failed" = 1 ] || { echo "healthz stayed healthy while PostgreSQL was stopped"; exit 1; }
+          docker compose start control-db
+          for i in $(seq 1 40); do
+            if docker compose exec -T control-room node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"; then echo "database recovery ok"; exit 0; fi
+            sleep 2
+          done
+          docker compose logs control-db control-room; exit 1
       - name: Admin commands, persistence across restart
         run: |
           docker compose exec -T control-room node bin/admin.mjs prepare abdullah ci@example.test +15145550199 | sed 's/token=.*/token=<hidden>/'
@@ -69,6 +87,37 @@ jobs:
           docker compose exec -T control-db-backup sh -c "gunzip -c $f | psql -q -d restore_check" >/dev/null
           docker compose exec -T control-db psql -U control -d restore_check -tAc "SELECT username FROM users" | grep -qx abdullah
           echo "restore ok"
+      - name: Deletion request (Law 25) — erase an account with the real admin command
+        run: |
+          docker compose exec -T control-room node bin/admin.mjs erase abdullah 2>&1 | grep -q "Nothing erased"
+          docker compose exec -T control-room node bin/admin.mjs erase abdullah --confirm abdullah | tee /tmp/erase.txt
+          grep -q "rclone purge" /tmp/erase.txt
+          docker compose exec -T control-room node bin/admin.mjs status | grep -q "abdullah  not prepared"
+          test "$(docker compose exec -T control-db psql -U control -d control_room -tAc "SELECT count(*) FROM events WHERE username = 'abdullah' OR detail LIKE '%abdullah%'")" = 0
+      - name: Archiver — moves old recordings, destroys archives past the retention, keeps the rest
+        run: |
+          set -eu
+          w=$(mktemp -d); mkdir -p $w/rec/screens/s01/old $w/rec/webcam/a/new $w/arch/screens/s01/ancient $w/arch/webcam/a/recentarchive $w/arch/other
+          echo a > $w/rec/screens/s01/old/old.mp4;        touch -d "40 days ago"  $w/rec/screens/s01/old/old.mp4
+          echo b > $w/rec/webcam/a/new/new.webm
+          echo c > $w/arch/screens/s01/ancient/gone.mp4;  touch -d "400 days ago" $w/arch/screens/s01/ancient/gone.mp4
+          echo d > $w/arch/webcam/a/recentarchive/keep.webm; touch -d "100 days ago" $w/arch/webcam/a/recentarchive/keep.webm
+          echo e > $w/arch/other/not-ours.txt;            touch -d "900 days ago" $w/arch/other/not-ours.txt
+          chmod -R a+rwX $w
+          run() { docker run --rm -d --name archiver-ci -e RETENTION_DAYS=30 -e ARCHIVE_INTERVAL_SECONDS=3600 -e RCLONE_CONFIG_CITEST_TYPE=alias -e RCLONE_CONFIG_CITEST_REMOTE=/arch -e ARCHIVE_REMOTE=citest: "$@" -v $w/rec:/recordings -v $w/arch:/arch -v "$PWD/archiver/archive.sh:/archive.sh:ro" --entrypoint /bin/sh "$(grep -m1 -o 'rclone/rclone:[^ ]*' docker-compose.yml)" /archive.sh; sleep 12; docker logs archiver-ci; docker rm -f archiver-ci >/dev/null; }
+          # 1) no retention configured: the old recording is archived, nothing in the archive is deleted
+          run
+          test ! -e $w/rec/screens/s01/old/old.mp4 && test -e $w/arch/screens/s01/old/old.mp4
+          test -e $w/rec/webcam/a/new/new.webm
+          test -e $w/arch/screens/s01/ancient/gone.mp4
+          # 2) 12 months: only archives past the retention go; files outside our folders are never touched
+          run -e ARCHIVE_RETENTION_MONTHS=12
+          test ! -e $w/arch/screens/s01/ancient/gone.mp4
+          test -e $w/arch/webcam/a/recentarchive/keep.webm
+          test -e $w/arch/screens/s01/old/old.mp4
+          test -e $w/arch/other/not-ours.txt
+          test -e $w/rec/webcam/a/new/new.webm
+          echo "archiver retention ok"
       - name: Pinned image actually used
         run: |
           docker compose images control-db
@@ -86,3 +135,80 @@ jobs:
         run: docker build -t takatak-screen:ci control-room/screen
       - name: Image contents check
         run: docker run --rm --entrypoint sh takatak-screen:ci -c 'node --version && git --version && gh --version | head -1 && (command -v code || true) && (command -v cursor || true) && ffmpeg -version | head -1'
+
+      - name: Screen container restart rotates boot identity without recording
+        run: |
+          set -eu
+          docker volume create recording-boot-ci
+          trap 'docker rm -f recording-boot-ci >/dev/null 2>&1 || true; docker volume rm recording-boot-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name recording-boot-ci -e SCREEN_ID=1 -v recording-boot-ci:/recordings takatak-screen:ci
+          wait_boot() {
+            for i in $(seq 1 90); do
+              value=$(docker exec recording-boot-ci cat /recordings/control/screen-1.boot 2>/dev/null || true)
+              if echo "$value" | grep -Eq '^[a-f0-9]{64}$' && [ "$value" != "${1:-}" ]; then echo "$value"; return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          first=$(wait_boot)
+          docker build -t takatak-control:ci control-room/app
+          docker run --rm -v recording-boot-ci:/recordings --entrypoint node takatak-control:ci -e 'const fs=require("node:fs"); const p="/recordings/control/"; if(process.getuid()!==1000)throw Error("unexpected UID"); if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p+"screen-1.boot","utf8")))throw Error("boot unreadable"); fs.writeFileSync(p+"permission-probe","ok",{flag:"wx",mode:0o600}); fs.unlinkSync(p+"permission-probe");'
+          docker exec recording-boot-ci touch /recordings/control/screen-1.lease.json
+          docker restart recording-boot-ci
+          second=$(wait_boot "$first")
+          test "$first" != "$second"
+          docker exec recording-boot-ci test ! -e /recordings/control/screen-1.lease.json
+          docker exec recording-boot-ci sh -c '! pgrep -x ffmpeg'
+
+      - name: Shared volume permissions with app-first and concurrent startup
+        run: |
+          set -eu
+          for order in app-first concurrent; do
+            vol="recording-${order}-ci"
+            docker volume create "$vol"
+            trap 'docker rm -f order-app order-screen >/dev/null 2>&1 || true; docker volume rm "$vol" >/dev/null 2>&1 || true' EXIT
+            docker create --name order-app -v "$vol":/recordings --entrypoint node takatak-control:ci -e 'const fs=require("node:fs"); const p="/recordings/control/"; if(process.getuid()!==1000)process.exit(1); fs.mkdirSync(p,{recursive:true,mode:0o700}); let n=0; const timer=setInterval(()=>{try{if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p+"screen-1.boot","utf8")))throw Error("boot"); fs.writeFileSync(p+"probe","ok",{flag:"wx",mode:0o600}); fs.unlinkSync(p+"probe"); clearInterval(timer);}catch(e){if(++n>=90){console.error(e);process.exit(1);}}},2000);'
+            docker create --name order-screen -e SCREEN_ID=1 -v "$vol":/recordings takatak-screen:ci
+            if [ "$order" = app-first ]; then
+              docker start order-app
+              for i in $(seq 1 30); do
+                if docker exec order-app test -d /recordings/control; then break; fi
+                sleep 1
+              done
+              docker exec order-app test -d /recordings/control
+              docker start order-screen
+            else
+              docker start order-app & a=$!
+              docker start order-screen & b=$!
+              wait "$a"; wait "$b"
+            fi
+            test "$(docker wait order-app)" = 0
+            docker exec order-screen sh -c '! pgrep -x ffmpeg'
+            docker rm -f order-app order-screen
+            docker volume rm "$vol"
+            trap - EXIT
+          done
+
+      - name: Screen recorder obeys the lease (records only while a valid lease is renewed)
+        run: |
+          set -eu
+          docker volume create recorder-lease-ci
+          trap 'docker logs --tail 40 recorder-lease-ci 2>&1 || true; docker rm -f recorder-lease-ci >/dev/null 2>&1 || true; docker volume rm recorder-lease-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name recorder-lease-ci --shm-size 1g -e SCREEN_ID=1 -e RECORD_SEGMENT_SECONDS=600 -v recorder-lease-ci:/recordings takatak-screen:ci
+          for i in $(seq 1 90); do docker logs recorder-lease-ci 2>&1 | grep -q "\[recorder\] screen 1 ready" && break; sleep 2; done
+          docker logs recorder-lease-ci 2>&1 | grep "\[recorder\] screen 1 ready"
+          # A lock marker alone must never start a recording.
+          docker exec recorder-lease-ci sh -c 'echo ci > /recordings/control/screen-1.active'
+          sleep 6
+          docker exec recorder-lease-ci sh -c '! pgrep -x ffmpeg'
+          # Renew a valid lease every second for 20 s, then stop renewing (marker stays).
+          docker exec -d recorder-lease-ci node -e 'const fs=require("node:fs"),d="/recordings/control/",boot=fs.readFileSync(d+"screen-1.boot","utf8"),end=Date.now()+20000;const t=setInterval(()=>{const now=Date.now();if(now>end){clearInterval(t);return;}fs.writeFileSync(d+".l.tmp",JSON.stringify({version:1,screen:1,bootNonce:boot,generation:"a".repeat(64),issuedAt:now,expiresAt:now+5000}));fs.renameSync(d+".l.tmp",d+"screen-1.lease.json");},1000);'
+          started=no
+          for i in $(seq 1 15); do if docker exec recorder-lease-ci pgrep -x ffmpeg >/dev/null; then started=yes; break; fi; sleep 1; done
+          test "$started" = yes
+          echo "recording started under a valid lease"
+          sleep 28
+          docker exec recorder-lease-ci sh -c '! pgrep -x ffmpeg'
+          docker exec recorder-lease-ci test -e /recordings/control/screen-1.active
+          docker exec recorder-lease-ci sh -c 'ls -l /recordings/screens/s01/*/ && test -n "$(find /recordings/screens/s01 -name "*.mp4" -size +0)"'
+          echo "recording stopped when the lease expired, marker still present"

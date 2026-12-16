@@ -26,4 +26,4 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /tmp/* /root/.npm
 
 COPY root/ /
-RUN chmod +x /etc/s6-overlay/s6-rc.d/svc-recorder/run /custom-cont-init.d/*
+RUN chmod +x /etc/s6-overlay/s6-rc.d/svc-recorder/run /custom-cont-init.d/* /usr/local/bin/takatak-lease.mjs

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Boot identity only. Recording remains disabled.
+set -euo pipefail
+case "${SCREEN_ID:-}" in
+  [1-6]) ;;
+  *) echo "[recording-boot] invalid screen id" >&2; exit 1 ;;
+esac
+umask 077
+dir=/recordings/control
+mkdir -p "$dir"
+# Control Room runs as node (1000:1000); screen init runs as root.
+chown 1000:1000 "$dir"
+chmod 0700 "$dir"
+target="$dir/screen-${SCREEN_ID}.boot"
+tmp="$(mktemp "$dir/.boot-${SCREEN_ID}.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$tmp"
+chmod 0644 "$tmp"
+rm -f "$dir/screen-${SCREEN_ID}.lease.json"
+mv -f "$tmp" "$target"
+echo "[recording-boot] fresh identity published for screen ${SCREEN_ID}"
