@@ -150,3 +150,11 @@ Rien n'a bougé depuis le matin : PR #8 ouverte, verte, non fusionnée ; aucune 
 - Rien n'est en ligne. Bloqueurs inchangés : O-01 à O-10 de `OWNER_ACTIONS.md`.
 
 — Taktak
+
+## 2026-12-17 00:43 EST — PR #8 fusionnée, `main` vérifié (Taktak — Claude)
+
+- PR #8 fusionnée le 16 déc. à 18:03 par `takatakca` : `main` = `a120702`. O-01 fait.
+- `main` a le même contenu que la tête vérifiée `363445a` (même arbre git). Aucune CI n'a tourné sur le commit de fusion (`[skip ci]` hérité dans le message du squash).
+- Rien n'est en ligne. Restent O-02 à O-10, tous à Matt. Détails : `14_APRES_FUSION_CHECKPOINT.md`.
+
+— Taktak
