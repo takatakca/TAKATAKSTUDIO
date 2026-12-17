@@ -1,15 +1,15 @@
 # TAKATAKSTUDIO — Gestes du propriétaire (Matt) et gestes de l'agent
 
-Mis à jour : 2026-12-16 — Taktak
+Mis à jour : 2026-12-17 — Taktak
 Même principe que le fichier principal d'hébergement dans Drive : Matt fait un geste **O-xx**, le dit à l'agent (« O-03 fait »), et l'agent enchaîne les gestes **C-xx** qui en dépendaient. Aucune valeur secrète n'est écrite ici.
 
-État du jour : **rien n'est en ligne.** Le code est prêt et vérifié (PR #8). Tout ce qui suit attend Matt.
+État du jour : **rien n'est en ligne.** Le code est dans `main` depuis le 16 déc. (PR #8 fusionnée, commit `a120702`). O-01 est fait ; O-02 à O-10 attendent Matt.
 
 ## O — à faire par Matt
 
 | Nº | Geste | Détail | Débloque |
 |---|---|---|---|
-| O-01 | Fusionner la PR #8 | https://github.com/takatakca/TAKATAKSTUDIO/pull/8 — elle remplace les PR #6 et #7, fermées sans fusion le 16 déc. par le compte takatakca. | C-01 |
+| O-01 | ~~Fusionner la PR #8~~ **FAIT** | Fusionnée le 2026-12-16 à 18:03 (Toronto) par le compte `takatakca`, commit `a120702`. PR #6 et #7 fermées sans fusion le même jour. | C-01 | Vérifier `main` après la fusion | O-01 | **fait le 17 déc.** — voir `docs/14_APRES_FUSION_CHECKPOINT.md` |
 | O-02 | Confirmer le responsable de la vie privée | Pierre Lévesque accepte-t-il ce rôle ? Donner ses coordonnées **professionnelles** (courriel, téléphone ou adresse) à afficher dans la politique. | O-06 |
 | O-03 | Fixer la durée de conservation des archives | Un nombre de mois. Après ce délai, l'archiveur **détruit définitivement** les enregistrements et les sauvegardes archivés dans Google Drive. | O-06 |
 | O-04 | Faire relire la politique | Par le responsable et par un conseiller en vie privée québécois. Texte : `control-room/app/public/privacy.html`. Tout changement de texte se fait par l'agent (nouvelle version de la politique). | O-09 |

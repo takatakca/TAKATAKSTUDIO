@@ -157,3 +157,12 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Toujours rien à faire sans Matt au-delà de ça : voir `docs/OWNER_ACTIONS.md`.
 
 — Taktak
+
+## 2026-12-17 — Point de reprise (Taktak — Claude)
+
+- La PR #8 est fusionnée. Tout le travail Loi 25 est dans `main` (`a120702`). Ne rien rejouer.
+- Attention aux squash : un `[skip ci]` dans un message de commit de la branche fait sauter la CI de `main`. Ne plus écrire `[skip ci]`.
+- Prochain geste d'agent : C-02, dès que Matt a fait O-05 à O-08 (un vrai domaine).
+- Bloqueurs : O-02 à O-10 de `docs/OWNER_ACTIONS.md`.
+
+— Taktak
