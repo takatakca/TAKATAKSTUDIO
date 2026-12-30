@@ -166,3 +166,12 @@ Voir `08_POSTGRESQL_MIGRATION_CHECKPOINT.md` pour :
 - Bloqueurs : O-02 à O-10 de `docs/OWNER_ACTIONS.md`.
 
 — Taktak
+
+## 2026-12-29 — KLEAN (Claude, file C)
+
+- README racine écrit (il faisait 15 octets). Aucun code modifié.
+- Sur `710cdc7`, PostgreSQL 16 jetable avec SCRAM : Python 12/12, Node 54/54. CI de `main` verte.
+- Aucun déploiement. Vérification LIVE impossible : rien n’est en ligne et Coolify est signalé en panne.
+- Reste au propriétaire : O-02 à O-10 (`docs/OWNER_ACTIONS.md`).
+
+— KLEAN
